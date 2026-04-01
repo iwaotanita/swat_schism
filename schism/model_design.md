@@ -92,6 +92,11 @@ Ishigaki's small streams and coastal efflux points are very narrow and ideally r
 
 Implementation: Multi-source distance field in Gmsh — minimum distance to coastline OR stream outlet, with different base sizes per source type.
 
+**Important: Gmsh can generate elements smaller than the target size field**, especially near sharp coastline vertices and boundary intersections. To prevent this from tightening the CFL constraint unexpectedly:
+- Set `Mesh.MeshSizeMin` as a hard floor (e.g., 4m) so no element is generated below that size
+- After mesh generation, check the actual minimum edge length and set dt accordingly
+- The dt=5s target assumes dx_actual_min ≥ 5m; if smaller elements exist, dt must be reduced (e.g., dt=2–3s for dx~2–3m, roughly doubling wall time)
+
 **Estimated mesh**: ~400–600K elements. Runs on AOBA-B using existing `gmsh-mesh-gen.sif` container.
 
 **Domain**: Limited to a close area around the Ishigaki coastline (~2–5km offshore). Compact domain keeps element count tractable while GLORYS ocean boundary forcing remains reasonable at the outer boundary.
