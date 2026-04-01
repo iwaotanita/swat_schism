@@ -82,20 +82,34 @@ All new scripts go under `model/schism/`. Python runs in `~/venv`.
 
 Variable resolution strategy:
 
-Ishigaki's small streams and coastal efflux points are very narrow. To resolve plume dynamics from these sources, the mesh must be extremely fine (1m or finer) near stream mouths and efflux zones.
+Ishigaki's small streams and coastal efflux points are very narrow and ideally require ≤1m resolution to fully resolve plume dynamics. However, computational cost analysis (see Resolution Tradeoff Analysis below) shows that 1m resolution is infeasible for a full-year simulation on 2 nodes (256 cores). The adopted compromise is **5m minimum** for the annual baseline, with the option of 1m event-scale runs later.
 
 | Zone | Resolution | Rationale |
 |------|-----------|-----------|
-| Stream mouth / efflux plume zones (~20 locations) | **≤1m** | Resolve narrow stream plumes; Ishigaki streams are very small |
-| Immediate nearshore (within ~200m of coast) | 5–10m | Transition zone from plume to coastal flow |
-| Reef/mangrove areas | 20–50m | Reef-scale hydrodynamics |
+| Stream mouth / efflux plume zones (~20 locations) | **5m** | Compromise for annual run; captures plume structure (~5 cells across a 25m plume) |
+| Nearshore reef/mangrove | 20–50m | Reef-scale hydrodynamics |
 | Offshore buffer | 100–300m | Ocean boundary transition |
 
-Implementation: Multi-source distance field in Gmsh — minimum distance to coastline OR stream outlet, with different base sizes per source type. Steep expansion rate from 1m at stream mouths to 50m over ~500m distance.
+Implementation: Multi-source distance field in Gmsh — minimum distance to coastline OR stream outlet, with different base sizes per source type.
 
-**Estimated mesh**: 2M–5M elements (larger than Solomon due to finer resolution at stream mouths). Runs on AOBA-B using existing `gmsh-mesh-gen.sif` container.
+**Estimated mesh**: ~400–600K elements. Runs on AOBA-B using existing `gmsh-mesh-gen.sif` container.
 
-**Domain**: Limited to a close area around the Ishigaki coastline (not extending far offshore). The outer boundary should be close enough to keep the mesh tractable, but far enough (~2–5km offshore) that GLORYS ocean boundary forcing is reasonable. This compact domain keeps element counts manageable despite the very fine nearshore resolution.
+**Domain**: Limited to a close area around the Ishigaki coastline (~2–5km offshore). Compact domain keeps element count tractable while GLORYS ocean boundary forcing remains reasonable at the outer boundary.
+
+### Resolution Tradeoff Analysis
+
+The binding constraint is the tracer CFL for the GEN module (TVD advection, explicit): `dt ≤ dx_min / u_max`. With Ishigaki tidal currents u_max ~ 0.5–1.0 m/s in reef passes, computational cost for a full-year run on 2 nodes (256 cores, AOBA-B) scales as:
+
+| dx_min | dt (s) | Elements | Steps/year | Est. wall time | Feasibility |
+|--------|--------|----------|------------|----------------|-------------|
+| 1m | 0.5 | ~3M | 63M | ~8,000–9,000 h | Infeasible for full year |
+| 5m | 5 | ~500K | 6.3M | ~150–200 h | **Adopted**: ~1 week wall time |
+| 10m | 10 | ~250K | 3.15M | ~35–70 h | Comfortable |
+| 20m | 20 | ~150K | 1.58M | ~9–18 h | Easy |
+
+Cost scales as ~O(1/dx³) because both element count and timestep count increase with finer resolution.
+
+**Future multi-scale option**: Once the 5m annual baseline is validated, high-resolution (1m, dt=0.5s) event-scale runs of 3–7 days can be performed for specific typhoon/heavy-rainfall events to resolve peak pulse concentrations. This captures the critical acute exposure dynamics that motivated the modeling effort.
 
 **Post-mesh**:
 - Reef depth clamping: nodes within reef polygons clamped to 0.2m MSL (per `reef_depth_rationale.txt`)
@@ -163,7 +177,7 @@ Implementation: Multi-source distance field in Gmsh — minimum distance to coas
    |-----------|---------|----------|--------|
    | `ntracer_gen` | 0 | 3 | 3 pesticides (dissolved phase) |
    | `if_source` | 0 | 1 | Point sources from SWAT+ |
-   | `dt` | 10 | 1–5 | CFL constraint from 1m elements; SCHISM's semi-implicit solver is forgiving but needs testing |
+   | `dt` | 10 | 5 | CFL constraint from 5m elements (tracer TVD advection) |
    | `rnday` | 2 | 30 (test) → 365 | Full agricultural cycle |
    | `nchi` | -1 | -1 | Manning's n (same) |
    | `ics` | 2 | 2 | lon/lat (same) |
@@ -279,9 +293,10 @@ This is the novel coupling component (described in `modeling_framework_proposal.
 2. **`schism/build/build_schism_gen.sh`** — Build script for AOBA-B
 
 3. **`schism/run/submit_ishigaki.sh`** — PBS job submission script
-   - 256–512 MPI ranks for ~2–5M elements (finer mesh due to 1m resolution at stream mouths)
-   - dt=1–5s with 1m elements; year-long run will be computationally expensive
-   - Start with 7-day test run to verify stability and estimate full-year wall time
+   - 2 nodes, 256 cores (MPI ranks) on AOBA-B
+   - dt=5s, dx_min=5m, ~500K elements
+   - Est. ~150–200 hours wall time for 1-year run
+   - Start with 4-day test run to verify stability and benchmark actual throughput
 
 4. **`schism/run/sync_aoba.sh`** — rsync upload/download script (adapt from Solomon)
 
@@ -348,7 +363,7 @@ Phases 1, 2, 5, 7, 9 can proceed **in parallel**. Phase 3 gates most downstream 
 3. **Phase 4–5**: Run SCHISM for 1 hour with no forcing to check numerical stability (no NaN/blow-up)
 4. **Phase 6–7**: Compare tidal elevation at Ishigaki tide gauge against model output (M2 amplitude/phase)
 5. **Phase 8**: Inject synthetic constant source; verify plume spreads physically (conservation check)
-6. **Phase 9**: 30-day test run before committing to full year
+6. **Phase 9**: 4-day test run (2 nodes, 256 cores, dt=5s) to verify stability and benchmark throughput
 7. **Phase 10**: Validate against field monitoring data; compare RQ patterns with known ecological stress zones
 
 ---
@@ -374,7 +389,7 @@ Phases 1, 2, 5, 7, 9 can proceed **in parallel**. Phase 3 gates most downstream 
 
 ## Resolved Decisions
 
-1. **Domain extent**: Compact domain closely following Ishigaki coastline (~2–5km offshore). Very fine mesh (≤1m) at stream mouths, compact domain keeps total element count tractable. Ocean boundary forcing from GLORYS applied at the outer boundary. Can extend to Sekisei Lagoon later if needed.
+1. **Domain extent**: Compact domain closely following Ishigaki coastline (~2–5km offshore). dx_min=5m at stream mouths for annual baseline (~500K elements, dt=5s). Ocean boundary forcing from GLORYS at outer boundary. Can extend to Sekisei Lagoon later if needed. Future 1m event-scale runs possible for specific rainfall events (3–7 days).
 2. **SWAT+ status**: Not ready yet. Start with **synthetic test sources** (constant flow + pesticide concentration) for SCHISM hydrodynamic validation. Build real coupling pipeline in Phase 8 but defer execution.
 3. **Fine-resolution bathymetry**: Uncertain — design the merge pipeline to **optionally accept additional high-res datasets** from collaborators. Proceed with M7021 + GEBCO for now.
 4. **AOBA-B allocation**: Active and ready to use.
