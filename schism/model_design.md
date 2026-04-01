@@ -12,34 +12,28 @@ All new scripts go under `model/schism/`. Python runs in `~/venv`.
 
 ## Phase 1: Bathymetry Data Processing
 
-**Goal**: Convert M7021 vector depth contours → gridded bathymetry → merge with GEBCO
+**Goal**: Convert M7021 vector depth contours → 5m gridded bathymetry
 
-**Data source**: `/home/tanita/documents/gis_data/M7021(Ver.2.0)/M7021_先島諸島_等深線.shp` (26,853 contour features, Shift-JIS, depth in `鉛直値` field)
+**Data source**: `/home/tanita/documents/gis_data/M7021(Ver.2.0)/M7021_先島諸島_等深線.shp` (26,853 contour features, Shift-JIS, depth in `鉛直値` field). M7021 covers 1–1700m depth around Ishigaki, which fully covers the compact model domain (~2–5km offshore). No GEBCO merge needed.
 
-### Scripts to create
+### Script
 
-1. **`schism/bathymetry/contour_to_grid.py`**
-   - Read M7021 shapefiles (geopandas, encoding=Shift-JIS)
-   - Clip to Ishigaki domain (~lon 124.0–124.6, lat 24.2–24.7)
-   - Sample points along each contour line (every ~10m) with depth from `鉛直値`
-   - Add coastline points (depth=0) from `M7021_先島諸島_海岸線.shp`
-   - Interpolate to regular grid using `scipy.interpolate.griddata` (linear)
-   - Output: `ishigaki_bathymetry_grid.pkl`
-
-2. **`schism/bathymetry/merge_bathymetry_ishigaki.py`**
-   - Adapt from Solomon: `/home/tanita/documents/echinoderm_data/solomon_namako_project/modeling/bathymetry/preprocessing/merge_bathymetry.py`
-   - Merge M7021-interpolated grid (nearshore) with GEBCO (offshore) using distance-weighted blending
-   - Domain: ~lon 124.0–124.6, lat 24.2–24.65 (Ishigaki coast only; expandable later)
-   - Normalize depth sign convention (positive = ocean depth for SCHISM)
-   - Output: `merged_bathymetry.pkl`
+**`schism/bathymetry/extract_bathymetry_points.py`**
+- Read M7021 shapefiles (geopandas, encoding=Shift-JIS)
+- Clip to Ishigaki domain (~lon 123.96–124.44, lat 24.21–24.71, ~10km offshore buffer)
+- Sample points along each contour line (every ~10m) with depth from `鉛直値`
+- Add coastline points (depth=0) from `M7021_先島諸島_海岸線.shp`
+- Save as point cloud (lon, lat, depth arrays) — **no raster grid needed**
+- Depth assigned to mesh nodes directly by the mesh generator via `griddata`
+- Output: ~4.5M points, 108 MB
 
 **Decisions**:
-- Linear interpolation (not cubic) to avoid overshooting between sparse contours
-- 20–50m grid resolution for nearshore; 400m GEBCO resolution offshore
-- GEBCO tile needs to be downloaded for the Ishigaki region
-- Design merge pipeline with optional `additional_sources` parameter for future high-res bathymetry from collaborators (Kabira Bay, Nagura Bay, Urasoko Bay)
+- No intermediate raster grid — bathymetry assigned directly to mesh nodes post-generation (same as Solomon approach)
+- M7021 only — GEBCO not required for compact Ishigaki-coast domain
+- All original contour depths used (no filtering), range 0–1800m
+- Additional high-res bathymetry from collaborators can be merged into point cloud later
 
-**Output**: `schism/bathymetry/input_data/merged_bathymetry.pkl`
+**Output**: `schism/bathymetry/input_data/ishigaki_bathymetry_points.pkl`
 
 ---
 
