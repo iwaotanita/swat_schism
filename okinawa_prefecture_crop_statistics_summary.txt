@@ -1,0 +1,42 @@
+# Okinawa Prefecture Crop Area Statistics Summary (2023-2024)
+
+## 1. Overall Land Use Context
+As of 2024 (Reiwa 6), the total cultivated area in Okinawa Prefecture is approximately 35,900 ha. The agricultural landscape is dominated by sugarcane, followed by pasture, vegetables, and flowers.
+
+## 2. Major Crop Categories and Areas (Approximate)
+
+| Category             | Major Crop           | Area (ha)       | Notes                                      |
+|----------------------|----------------------|-----------------|--------------------------------------------|
+| Industrial Crops     | Sugarcane            | 13,000+         | Accounts for ~50% of total cultivated land.|
+| Forage Crops         | Pasture/Grassland    | 5,800+          | Foundation for the beef cattle industry.   |
+| Vegetables (Total)   |                      | ~2,350          | Includes Goya, Pumpkin, Cabbage, etc.      |
+| Flowers              | Chrysanthemum (Kiku) | 500+            | Winter-spring production is a major export.|
+| Fruits               | Pineapple            | ~311 (Harvested)| Concentrated in Northern Main Island/Ishigaki.|
+|                      | Mango                | 100+            | Largest production area in Japan.          |
+| Grains               | Rice (Paddy)         | ~576            | Double cropping practiced in some areas.   |
+
+## 3. Specific Crop Details (2023 Estimates)
+- **Pumpkin (Kabocha):** ~390 ha (Major winter-spring production)
+- **Goya (Bitter Melon):** ~270 ha (Highest production in Japan)
+- **Cabbage:** ~240 ha
+- **Lettuce:** ~140 ha
+- **Carrot:** ~130 ha (Includes GI-registered "Nakagusuku-jima Carrot")
+
+## 4. Regional Characteristics for Prefecture-wide Modeling
+- **Northern Main Island (Yanbaru):** High ratio of Pineapple, Mango, and Citrus (Shiitkwasa). Steep terrain impacts runoff.
+- **Central/Southern Main Island:** High density of intensive vegetable farming (Carrots, Cabbage) and Flowers (Chrysanthemums). Fragmented farmland due to urbanization.
+- **Miyako/Yaeyama Islands:** Dominated by Sugarcane and Beef Cattle (Pasture). Large-scale consolidation is more common.
+
+## 5. Primary Data Sources
+- **Okinawa General Bureau (Cabinet Office):** "53rd Okinawa Agricultural, Forestry and Fisheries Statistics Yearbook" (Updated April 2025).
+- **MAFF (Ministry of Agriculture, Forestry and Fisheries):** Crop Statistics Survey (FY2024).
+- **e-Stat (Portal Site of Official Statistics of Japan):** Detailed municipality-level data extraction.
+- **Okinawa Prefecture Department of Agriculture, Forestry and Fisheries:** Regional agricultural production reports.
+
+## 6. Modeling Implications for Pesticide Load
+- **Sugarcane:** Long growth cycle, specific herbicide application windows.
+- **Vegetables:** Intensive application of insecticides/fungicides; high impact of seasonality.
+- **Pasture:** Generally lower pesticide intensity compared to vegetables/fruit, but large area coverage.
+- **Paddy Rice:** Direct water-mediated runoff into coastal areas.
+
+File Generated on: 2026-03-11 (Gemini CLI)

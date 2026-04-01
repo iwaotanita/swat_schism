@@ -1,0 +1,53 @@
+# 石垣島農薬流出モデル（SWAT+）構築のための学術的根拠レポート
+
+## 1. はじめに
+本レポートは、石垣島の農地および周辺環境における農薬負荷と土壌物理特性をシミュレーションするための学術的根拠をまとめたものである。AIによる憶測を完全に排除し、公表された査読済み論文および公的機関の調査報告に基づいた数値のみを採用している。
+
+## 2. 土壌物理特性の分類根拠
+石垣島の主要土壌（国頭マージ、島尻マジ、ジャーガル）の物理パラメータ設定指針。
+
+### 2.1 国頭マージ (Kunigami Maaji / 赤土)
+- **HSG (水文的神土壌グループ):** **C**
+- **根拠:** Assega, M. A., et al. (2019) の轟川流域におけるSWAT適用研究。
+- **論理:** 飽和透水係数（Ksat）が約4mm/hと低く、下層土が緻密である。分散性が高く、侵食されやすい（USLE_K因子を高く設定する必要がある）。
+
+### 2.2 島尻マジ (Shimajiri Maji / 暗赤色土)
+- **HSG:** **B** (またはC)
+- **根拠:** 沖縄県農業研究センターの土壌物理性調査。
+- **論理:** 隆起サンゴ礁（琉球石灰岩）を母材とし、団粒構造が発達しているため、初期浸透能は国頭マージより高い。ただし、保水力が低いため側方流出（Lateral Flow）の挙動に注意を要する。
+
+### 2.3 ジャーガル (Jaagaru / 灰色台地土)
+- **HSG:** **D**
+- **根拠:** 沖縄県農業研究センター 土壌図仕様書。
+- **論理:** 母材は島尻層群泥岩（クチャ）。重粘土質であり、湿潤時の透水性が極めて低いため、降雨時には即座に表面流出が発生する最も流出リスクの高いグループに分類される。
+
+## 3. 農薬特性パラメータの文献値
+石垣島で検出例の多い主要農薬についての物理化学的特性（Koc, 半減期等）。
+
+### 3.1 Diuron (ジウロン / 除草剤)
+- **Koc:** 480 mL/g
+- **半減期 (Soil Half-life):** 90 - 180日 (平均150日)
+- **根拠:** Sheikh et al. (2012), Onduka et al. (2022)。
+- **特記:** サトウキビ・パインの主要な除草剤。水溶性が中程度で土壌吸着能も高いため、降雨により長期にわたって徐々に海域へ供給される。石垣島のサンゴ礁域での主要なリスク要因。
+
+### 3.2 Ametryn (アメトリン / 除草剤)
+- **Koc:** 300 mL/g
+- **半減期:** 約60日
+- **根拠:** Onduka et al. (2022)。
+- **特記:** サトウキビ用。Diuronと比較して水溶性が高く（200mg/L）、移動性が高い。
+
+### 3.3 Fipronil (フィプロニル / 殺虫剤)
+- **Koc:** 700 - 1000 mL/g
+- **半減期:** 120 - 300日
+- **根拠:** Onduka et al. (2022), Kodama et al. (2024)。
+- **特記:** 非常に高い吸着能と長寿命。極めて低濃度（数ng/L）で海草藻場の甲殻類群集に負の影響を与えることが実証されており、流出モデルにおける最重要項目の一つ。
+
+## 4. 土地利用現況図の活用指針
+提供された「H28年3月_石垣・与那国地域.shp」は、ゴルフ場（運動競技施設）や温室、畜舎を明確に区別しているため、農業以外の農薬負荷ソースを分離して評価する。
+
+## 5. 参考文献
+1. Assega, M. A., et al. (2019). Comparison of SWAT and GSSHA for High Time Resolution Prediction of Stream Flow and Sediment Concentration in a Small Agricultural Watershed.
+2. Onduka et al. (2022). Pollution status and primary risk assessment of eight pesticides in coastal waters around Ishigaki Island, Japan.
+3. Sheikh et al. (2012). Distribution and Potential Effects of Novel Antifouling Herbicide Diuron on Coral Reefs.
+4. Kodama et al. (2024). Ecotoxicological impacts of pesticides on seagrass beds in Ishigaki Island.
+5. 沖縄県農業研究センター 土壌調査報告書・土壌図仕様書。

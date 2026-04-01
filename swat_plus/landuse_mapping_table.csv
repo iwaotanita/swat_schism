@@ -1,0 +1,40 @@
+# SWAT+ Land Use Mapping Table for Ishigaki Island
+# Source: Okinawa Prefecture Land Use Status Map (H28/2016)
+# Original Column: [TIMOKU]
+# ----------------------------------------------------------------------
+TIMOKU,SWAT_CODE,Description,Category
+サトウキビ畑,SUGC,Sugar Cane,Agriculture
+牧場・牧草地,PAST,Pasture,Agriculture
+一般住宅地域,URLD,Urban Residential Low Density,Urban
+広葉樹林,FRSE,Forest Evergreen,Forest
+普通畑,AGRL,Generic Agriculture,Agriculture
+温室,GRHS,Greenhouse (Special handling),Infrastructure
+畜舎,BARN,Animal Housing (Point/Area source),Infrastructure
+パイナップル畑,PINE,Pineapple,Agriculture
+道路,RNWY,Roads/Transportation,Infrastructure
+文教地区,INST,Institutional,Urban
+商業地区,UCOM,Commercial,Urban
+田,RICE,Paddy Rice,Agriculture
+空地,BARR,Barren/Open land,Barren
+公園緑地,PARK,Parks/Green space,Urban
+工業地区,UIND,Industrial,Urban
+海・ダム・池など,WATR,Water bodies,Water
+公共業務地区,INST,Institutional,Urban
+業務地区,UCOM,Commercial,Urban
+運動競技施設,GOLF,Athletic facilities/Golf courses,Urban/Golf
+野草地,RNGE,Range/Grassland,Grassland
+供給処理施設,UIND,Industrial/Utilities,Urban
+改変工事中の地域,BARR,Construction/Barren,Barren
+その他の樹木畑,ORCD,Orchards/Trees,Agriculture
+果樹園,ORCD,Orchards,Agriculture
+厚生地区,INST,Institutional,Urban
+中高層住宅地域,URMD,Urban Residential Medium Density,Urban
+防衛施設,INST,Defense facilities,Urban
+しゅろ科樹木,PALM,Palm trees/Tropical trees,Forest
+針葉樹林（人工林）,FRST,Forest Mixed,Forest
+針葉樹林（天然林）,FRST,Forest Mixed,Forest
+アダン林,FRST,Coastal Pandanus Forest,Forest
+混交樹林,FRST,Mixed Forest,Forest
+竹林,BAMB,Bamboo,Forest
+裸地,BARR,Bare soil,Barren
+野草地,RNGE,Range/Grassland,Grassland

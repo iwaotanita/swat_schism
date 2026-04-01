@@ -1,0 +1,51 @@
+# Data files
+*.zip
+*.pdf
+*.docx
+*.pkl
+*.gpkg
+*.png
+*.tif
+*.xml
+*.gfs
+*.dbf
+*.prj
+*.sbn
+*.sbx
+*.shp
+*.shx
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+env/
+venv/
+.venv/
+pip-log.txt
+pip-delete-this-directory.txt
+.toast
+.lucid
+.replit
+.nvim.lua
+
+# SCHISM/Gmsh temporary files
+*.msh
+*.log
+*.status
+*.pos
+*.opt
+hgrid.gr3
+hgrid.ll
+vgrid.in
+param.nml
+bctides.in
+*.th
+*.nc
+
+# Local settings
+.claude/
+node_modules/
+package-lock.json
