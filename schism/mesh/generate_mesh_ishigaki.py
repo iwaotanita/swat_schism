@@ -249,10 +249,10 @@ DOMAIN = {
 }
 
 # Mesh resolution parameters
-MIN_SIZE = 5.0        # metres — minimum element size at coast/stream mouths
+MIN_SIZE = 10.0       # metres — minimum element size at coast/stream mouths
 MAX_SIZE = 2000.0     # metres — maximum element size far offshore
 EXPANSION_RATE = 0.1  # metres of size increase per metre of distance from coast
-MESH_SIZE_MIN = 4.0   # metres — Gmsh hard floor (prevents CFL surprise)
+MESH_SIZE_MIN = 9.0   # metres — Gmsh hard floor (prevents CFL surprise)
 
 # Size field raster resolution (dual-resolution, same approach as Solomon)
 # 50m fine raster is sufficient because the size field varies linearly
@@ -298,33 +298,15 @@ with open(bathy_path, 'rb') as f:
 log(f"  Bathymetry: {len(bp['lon']):,} points, "
     f"depth {bp['depth'].min():.0f}-{bp['depth'].max():.0f} m")
 
-# Coastline polygons (with OSM fallback if fragmented)
+# Coastline polygons (loaded from the robust PKL generated in Phase 2a)
 with open(coastline_path, 'rb') as f:
     coastline_gdf = pickle.load(f)
 coast_area = coastline_gdf['area_km2'].sum()
-log(f"  Coastline PKL: {len(coastline_gdf)} polygons, {coast_area:.1f} km2")
+log(f"  Coastline: {len(coastline_gdf)} polygons, {coast_area:.1f} km2")
 
-if coast_area < 100:
-    log(f"  Coastline fragmented ({coast_area:.0f} km2 vs ~222 km2 expected)",
+if coast_area < 200:
+    log(f"  Coastline area ({coast_area:.1f} km2) is lower than expected (~222 km2)",
         level="WARN")
-    try:
-        osm_gdf = download_osm_land_polygons(DOMAIN)
-        if osm_gdf is not None and osm_gdf['area_km2'].sum() > coast_area:
-            coastline_gdf = osm_gdf
-            coast_area = coastline_gdf['area_km2'].sum()
-            log(f"  Using OSM coastline: {len(coastline_gdf)} polygons, "
-                f"{coast_area:.1f} km2")
-            # Save OSM coastline for future use
-            osm_out = os.path.join(input_dir, 'ishigaki_coastline_osm.pkl')
-            with open(osm_out, 'wb') as f:
-                pickle.dump(coastline_gdf, f)
-            log(f"  Saved OSM coastline to: {osm_out}")
-        else:
-            log("  OSM coastline not better, using original PKL", level="WARN")
-    except Exception as e:
-        log(f"  OSM download failed: {e}", level="WARN")
-        log("  Using fragmented PKL (mesh may have land-area artefacts)",
-            level="WARN")
 
 # Reef polygons
 reef_gdf = None
@@ -375,8 +357,9 @@ for geom in coastline_gdf.geometry:
         if (maxx < DOMAIN['lon_min'] or minx > DOMAIN['lon_max'] or
                 maxy < DOMAIN['lat_min'] or miny > DOMAIN['lat_max']):
             continue
+        # Use half MIN_SIZE for simplification to preserve narrow channel geometry
         simple = poly.simplify(
-            MIN_SIZE / 111320.0, preserve_topology=True)
+            MIN_SIZE / 2 / 111320.0, preserve_topology=True)
         coords = np.array(simple.exterior.coords)
         px, py = transformer.transform(coords[:, 0], coords[:, 1])
         coast_pts.extend(np.column_stack((px, py)))
@@ -508,8 +491,9 @@ for poly in all_island_polys:
         proj_islands.append(proj_p)
 
 # Merge islands (buffer/debuffer closes small gaps in fragmented coastline)
-# Use larger buffer if coastline is fragmented
-buf = 50.0 if coast_area >= 100 else 200.0
+# Keep buffer small (5m) to preserve narrow channels in ports and
+# between islands — critical for nearshore pesticide transport
+buf = 5.0
 merged_land = unary_union(proj_islands).buffer(buf).buffer(-buf).buffer(0)
 merged_land = make_valid(merged_land)
 land_area_km2 = merged_land.area / 1e6
@@ -538,8 +522,9 @@ except shapely.errors.GEOSException:
         level="WARN")
     ocean_geom = shapely.difference(domain_poly, merged_land, grid_size=1.0)
 ocean_geom = make_valid(ocean_geom)
-ocean_geom = ocean_geom.buffer(-buf).buffer(buf).buffer(0)
-ocean_geom = make_valid(ocean_geom)
+# Skip ocean erosion/dilation — it closes narrow channels in ports,
+# pier waterways, and inter-island passages that are critical for
+# nearshore pesticide transport modelling
 
 if ocean_geom.geom_type == 'Polygon':
     ocean_polys = [ocean_geom]
@@ -605,8 +590,8 @@ for poly in ocean_polys:
 
         px, py = transformer.transform(new_lons, new_lats)
         proj_coords = np.column_stack((px, py))
-        proj_coords = filter_short_segments(proj_coords, min_len=MIN_SIZE)
-        proj_coords = filter_vertices_min_dist(proj_coords, MIN_SIZE)
+        proj_coords = filter_short_segments(proj_coords, min_len=MESH_SIZE_MIN)
+        proj_coords = filter_vertices_min_dist(proj_coords, MESH_SIZE_MIN)
         if len(proj_coords) < 4:
             continue
 
@@ -864,8 +849,17 @@ with open(output_hgrid, 'w') as f:
     for enodes in elem_nodes_list:
         for i in range(len(enodes) // 3):
             n1, n2, n3 = enodes[3 * i:3 * i + 3]
-            f.write(f"{el_count} 3 {tag_to_idx[int(n1)]} "
-                    f"{tag_to_idx[int(n2)]} {tag_to_idx[int(n3)]}\n")
+            idx1 = tag_to_idx[int(n1)]
+            idx2 = tag_to_idx[int(n2)]
+            idx3 = tag_to_idx[int(n3)]
+            # Ensure CCW winding (SCHISM requirement)
+            x1, y1 = x_nodes[idx1 - 1], y_nodes[idx1 - 1]
+            x2, y2 = x_nodes[idx2 - 1], y_nodes[idx2 - 1]
+            x3, y3 = x_nodes[idx3 - 1], y_nodes[idx3 - 1]
+            area2 = (x2 - x1) * (y3 - y1) - (x3 - x1) * (y2 - y1)
+            if area2 < 0:
+                idx2, idx3 = idx3, idx2
+            f.write(f"{el_count} 3 {idx1} {idx2} {idx3}\n")
             el_count += 1
     # Open boundaries
     f.write(f"{len(open_segs)} = Number of open boundaries\n")
