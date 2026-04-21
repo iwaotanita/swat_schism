@@ -2,7 +2,7 @@
 
 ## Context
 
-Field monitoring of pesticide concentrations in Ishigaki's coastal waters shows highly variable pulse/plume events driven by agricultural application schedules and rainfall. Monitoring alone underestimates risk due to insufficient temporal coverage. This plan builds a SCHISM-based coastal hydrodynamic + tracer transport model to simulate pesticide (Diuron, Ametryn, Fipronil) movement, dilution, adsorption, and degradation in the coastal sea after runoff from agricultural land. It couples with SWAT+ (terrestrial) output via one-way offline coupling (vsource.th / msource.th).
+Field monitoring of pesticide concentrations in Ishigaki's coastal waters shows highly variable pulse/plume events driven by agricultural application schedules and rainfall. Monitoring alone underestimates risk due to insufficient temporal coverage. This plan builds a SCHISM-based coastal hydrodynamic + tracer transport model to simulate pesticide (Fipronil, Diuron, Metribuzin — the 3 highest-priority compounds by Onduka 2022 RCR) movement, dilution, adsorption, and degradation in the coastal sea after runoff from agricultural land. It couples with SWAT+ (terrestrial) output via one-way offline coupling (vsource.th / msource.th). Additional compounds from the 11-compound Onduka 2022 / Kodama 2024 monitoring panel can be added as extra GEN tracers at marginal cost.
 
 The Solomon Islands larval transport project provides extensively tested code for bathymetry processing, mesh generation, SCHISM configuration, forcing preparation, and HPC containerization. This plan adapts that infrastructure for Ishigaki with three novel additions: (1) M7021 contour-based bathymetry interpolation, (2) SWAT+ → SCHISM point source coupling, and (3) GEN module for pesticide tracer transport.
 
@@ -183,13 +183,15 @@ Cost scales as ~O(1/dx³) because both element count and timestep count increase
 
 ### Tracer design (start simple, 3 tracers):
 
-| GEN # | Pesticide | Phase |
-|-------|-----------|-------|
-| GEN_1 | Diuron (dissolved) | Conservative tracer; decay applied post-hoc |
-| GEN_2 | Ametryn (dissolved) | Conservative tracer; decay applied post-hoc |
-| GEN_3 | Fipronil (dissolved) | Conservative tracer; decay applied post-hoc |
+The 3 Tier-A/B priority compounds (highest RCR per Onduka 2022 SSD + sugarcane PSII partner) are simulated as independent dissolved tracers. Monitoring-tier compounds (2,4-D, Bromacil, DDVP, DMTP, BPMC, MEP, Malathion) can be added as additional GEN tracers later at marginal runtime cost if needed.
 
-**Why 3 not 6**: Dissolved phase dominates acute water-column exposure risk. Koc-based partitioning and first-order decay (half-lives 60–210 days, slow vs. transport timescales of hours–days) applied in post-processing. Simplifies initial setup; upgrade to 6-tracer dissolved+sorbed with Fortran-level decay for publication.
+| GEN # | Pesticide | Phase | Tier |
+|-------|-----------|-------|------|
+| GEN_1 | Fipronil (dissolved) | Conservative tracer; decay applied post-hoc | A (highest RCR=20) |
+| GEN_2 | Diuron (dissolved)   | Conservative tracer; decay applied post-hoc | A (RCR=9.0) |
+| GEN_3 | Metribuzin (dissolved) | Conservative tracer; decay applied post-hoc | B (PSII partner to Diuron) |
+
+**Why 3 not 11**: Dissolved phase dominates acute water-column exposure risk; these 3 account for the compounds with both highest RCR and a planned TKTD exposure experiment. Koc-based partitioning and first-order decay applied in post-processing (half-lives slow vs. transport timescales of hours–days). Simplifies initial setup; upgrade to more tracers + dissolved+sorbed with Fortran-level decay for publication.
 
 **Can start in parallel with**: Phases 1–3
 
@@ -317,7 +319,10 @@ This is the novel coupling component (described in `modeling_framework_proposal.
 
 2. **`schism/postprocessing/apply_decay_correction.py`**
    - Post-hoc first-order decay: `C_corrected = C_simulated * exp(-ln(2)/t_half * t)`
-   - Half-lives: Diuron 150d, Ametryn 60d, Fipronil 210d (from `pesticide_and_soil_parameters_evidence.csv`)
+   - Half-lives (source: `pesticide_and_soil_parameters_evidence.csv`, to be refined by Protocol 02 OECD 307):
+     - Diuron 150 d (Sheikh 2012)
+     - Fipronil 210 d (Onduka 2022, Gunasekara 2007)
+     - Metribuzin: PPDB generic (TBD, refine with local measurement)
    - Valid when decay is slow relative to transport (~hours–days)
 
 3. **`schism/postprocessing/compute_risk.py`**

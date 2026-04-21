@@ -1,0 +1,66 @@
+---
+title: Questions about necessary parameters investigated in lab or field for the modeling
+---
+
+# Target pesticides are those measured by Onduka et al. (2022).
+
+# What parameters should be surveyed for the SWAT+ section?
+
+Absorption to soil, dissolution by rainfall etc? 
+Have those coefficients been reported for those target pesticides, 
+particularly for soils in Ishigaki Island (or other islands in Okinawa)?
+Have decomposition parameters of those pesticides been also reported?
+Are there other parameters that should be investigated in the present study?
+Those matters would be one of major parts of the lab experiments in the present study, arn't they?
+
+DEM and rainfall are available from published official data in Japan.
+
+Pesticides use is following protocols for each crop, so I need to get the protocol from any agricultural institute.
+
+Sugarcane planting is spring, autumn and "kabudashi", which can affect pesticide use schedule.
+This pattern may be analyzed using any protocol on satellite imagery.
+
+# What parameters should be surveyed for the SCHISM section?
+
+The whole coast of Ishigaki Island is the modeling domain for the present study.
+Tide level, temperature, salinity, and current direction and speed 
+should be measured in a point in a site. 
+Is it enough for validating SCHISM hydrodynamics? 
+Should we measure them at several sites or seasons?
+But I can stay in Ishigaki for a week or more, less than 2 weeks, at one trip.
+Also I have only one electromagnetic current meter and one propeller current meter for rivers.
+Tide level and temperature logger would be not so expensive and affordable by the budget.
+I also have only one temp-salinity logger.
+
+How about measurements for rivers and small streams? 
+Are they necessary or ok without measurements?
+
+Habitat border of seagrass beds and coral areas are not well distinguished from satellite imagery.
+They could be well distinguished by drone surveys with AI detection at the low tide on spring tides.
+
+Absorption and desorption to/from sediment soil, decomposition etc should be included in the model.
+Are those factors been evaluated in previous studies for all the target pesticides,
+preferably in subtropical or Okinawan environments?
+If I need to survey them, tell me the experimental design.
+
+Spatio-temporal patterns of those pesticides concentrations are also necessarily measured.
+Those data are the central part of the validation data.
+I am going to use published data from Onduka et al. (2002), Kodama et al. (2023) and data in Todoroki river reported by 東工大 group for this purpose.
+I also probably need to measure them by myself for additional data.
+How much data are further necessary?
+How should I design the sampling strategy such as locations and timescales?
+At least, very frequent sampling, daily or hourly, have not been reported yet.
+There are limitations on the labor. Only I can work for it, as other members are working on other surveys. Dr. Onduka will gratefully accept chemical analysis of the pesticides. So, I need to just sample water and concentrate pesticides into C18 columns.
+
+# What should be surveyed to evaluate risks for spatiotemporary heterogeneous exposure of pesticides
+
+LC50 of the target pesiticides have been probably reported for various organisms,
+so that I can replace LC50 values for organisms that have not been investigated with LC50 values reported for any similar taxon.
+
+However, our model is going to assess risks of spatio-temporary heterogeneous exposure of pesiticides.
+So, we need to consider pulsed exposure effects.
+Pulsed exposure is not considered in ordinary exposure tests.
+Are there previous studies to test it?
+Is it simple accumulation of concentration and time, or reset to zero effect at every exposure?
+It seems depending on accumulation mechanism of pesticides and its timescale in the body of each organism.
+How should I evaluate this?

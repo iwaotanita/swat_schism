@@ -4,7 +4,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-This is a **pesticide runoff impact assessment model for Ishigaki Island (石垣島農薬流出影響評価モデル)** — a KAKENHI-funded research project. The goal is to quantify pesticide (Diuron, Ametryn, Fipronil) transport from agricultural fields (sugarcane, pineapple, tobacco) through watersheds into coastal/coral reef ecosystems, and assess ecotoxicological risk.
+This is a **pesticide runoff impact assessment model for Ishigaki Island (石垣島農薬流出影響評価モデル)** — a KAKENHI-funded research project. The goal is to quantify transport of the **11 target pesticides simultaneously measured by Onduka et al. (2022) and Kodama et al. (2024)** from agricultural fields (sugarcane, pineapple, tobacco) through watersheds into coastal/coral reef ecosystems, and assess ecotoxicological risk.
+
+Target pesticides (see `pesticide_and_soil_parameters_evidence.csv` for full parameter list and citations):
+- **Herbicides (4):** 2,4-D, Bromacil, Diuron, Metribuzin
+- **Insecticides (7):** Dichlorvos (DDVP), Diazinon, Methidathion (DMTP), Fipronil, Fenobucarb (BPMC), Fenitrothion (MEP), Malathion
+
+Risk-ranking priority for exposure experiments (based on Onduka 2022 SSD + RCR analysis): **Fipronil (RCR=20) > Diuron (9.0) > Diazinon (5.4)** → Tier-A. Metribuzin added as Tier-B PSII-inhibitor partner to Diuron. Remaining 7 compounds: monitoring only.
 
 The modeling framework integrates:
 1. **陸域流出モデル** (SWAT+) — daily continuous runoff from agricultural fields
@@ -64,15 +70,34 @@ Spectral thresholds are based on **Ishihara et al. (2014)** — do not change wi
 
 ## Pesticide Parameters
 
-All parameter values are evidence-based (peer-reviewed only — no speculation):
+All parameter values are evidence-based (peer-reviewed only — no speculation). Generic Koc / DT50 values cited from PPDB (Lewis et al. 2016) are placeholders that must be **refined with Ishigaki-soil-specific OECD 106 sorption + OECD 307 degradation measurements** before publication (see `study_design/protocols/01_lab_OECD106_soil_sorption.md` and `02_lab_OECD307_soil_degradation.md`).
 
-| Pesticide | Koc (mL/g) | Half-life (days) | Source |
-|-----------|-----------|------------------|--------|
-| Diuron    | 480       | 90–180           | Sheikh et al. 2012 |
-| Fipronil  | 700–1000  | 120–300          | Kodama et al. 2024 |
-| Ametryn   | 300       | 60               | Onduka et al. 2022 |
+### Tier-A (for exposure experiments)
+| Pesticide | Class | Koc (mL/g) | Soil DT50 (days) | Primary sources |
+|-----------|-------|-----------:|-----------------:|-----------------|
+| Fipronil  | Insecticide (phenylpyrazole) | 700–1000 | 120–300 | Onduka 2022; Kodama 2024; Gunasekara 2007 |
+| Diuron    | Herbicide (phenylurea, PSII) | 480      | 90–180  | Sheikh 2012; Onduka 2022 |
 
-See `pesticide_and_soil_parameters_evidence.csv` for full citations.
+### Tier-B (added for exposure experiments)
+| Pesticide  | Class | Koc (mL/g) | Soil DT50 (days) | Primary sources |
+|------------|-------|-----------:|-----------------:|-----------------|
+| Metribuzin | Herbicide (triazinone, PSII) | TBD (PPDB) | TBD (PPDB) | Lewis 2016; refine in Protocols 01–02 |
+| Diazinon   | Insecticide (OP) | TBD (PPDB) | TBD (PPDB) | Lewis 2016; refine in Protocols 01–02 |
+
+### Monitoring-only
+| Pesticide  | Class | Koc (mL/g) | Soil DT50 (days) | Primary sources |
+|------------|-------|-----------:|-----------------:|-----------------|
+| 2,4-D       | Herbicide (phenoxy)     | TBD (PPDB) | TBD (PPDB) | Lewis 2016 |
+| Bromacil    | Herbicide (uracil)      | TBD (PPDB) | TBD (PPDB) | Lewis 2016 |
+| DDVP        | Insecticide (OP)        | TBD (PPDB) | TBD (PPDB) | Lewis 2016 |
+| DMTP (Methidathion) | Insecticide (OP) | TBD (PPDB) | TBD (PPDB) | Lewis 2016 |
+| BPMC (Fenobucarb)   | Insecticide (carbamate) | TBD (PPDB) | TBD (PPDB) | Lewis 2016 |
+| MEP (Fenitrothion)  | Insecticide (OP) | TBD (PPDB) | TBD (PPDB) | Lewis 2016 |
+| Malathion           | Insecticide (OP) | TBD (PPDB) | TBD (PPDB) | Lewis 2016 |
+
+Max observed coastal concentrations (Onduka 2022 / Kodama 2024) and PNECs (from Onduka 2022 SSD): see `pesticide_and_soil_parameters_evidence.csv`.
+
+Note: **Ametryn is not in the target list** — the earlier project draft incorrectly listed it. It was not measured in Onduka 2022 or Kodama 2024 and has been removed.
 
 ## Soil & Hydrology
 
@@ -86,11 +111,14 @@ Projection standard: **EPSG:32651** (UTM Zone 51N) throughout all spatial analys
 ## Key Data Files
 
 - `swat_plus/landuse_mapping_table.csv` — TIMOKU→SWAT+ land use code mapping (Okinawa Prefecture)
-- `pesticide_and_soil_parameters_evidence.csv` — Koc, half-life, cited sources
+- `pesticide_and_soil_parameters_evidence.csv` — Koc, half-life, max observed concentration, PNEC per compound with citations
 - `ishigaki_ground_truth.csv` — 258,975 field polygon records for crop classification validation
 - `scientific_evidence_report.txt` — Full soil physics and pesticide parameter justification
 - `modeling_framework_proposal.md` — Technical proposal for the 4-module integration framework
 - `swat_plus/README_setup.md` — SWAT+ project setup guide
+- `study_design/memo.md` — Full research design memo (SWAT+ / SCHISM / TKTD) covering labs, field campaigns and risk framework
+- `study_design/references.md` — Reference list (~80 citations with DOIs)
+- `study_design/protocols/` — 10 step-by-step lab and field protocols
 
 ## Research Constraints
 
