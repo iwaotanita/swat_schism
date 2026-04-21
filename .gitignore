@@ -15,6 +15,9 @@
 *.shp
 *.shx
 
+# Keep project figures under version control
+!study_design/figures/*.png
+
 # Python
 __pycache__/
 *.pyc

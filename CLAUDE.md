@@ -101,10 +101,15 @@ Note: **Ametryn is not in the target list** — the earlier project draft incorr
 
 ## Soil & Hydrology
 
-Soil Hydrologic Groups for Ishigaki Island soils:
-- **Kunigami Maaji** (赤土) — HSG-C: low Ksat (~4 mm/h), high erodibility
-- **Shimajiri Maji** — HSG-B
-- **Jaagaru** (灰色粘土) — HSG-D: very high runoff potential
+Soil Hydrologic Groups for Ishigaki Island soils, verified 2026-04-21 against the MLIT 土地分類基本調査 土壌図 in `3土地分類基本調査図.zip` (municipal code 207, 221 km² classified):
+
+| Local name | MLIT 土壌群 | % Ishigaki | HSG | Notes |
+|---|---|---:|---|---|
+| **Kunigami Maaji cluster** | 赤、黄色土 + 黄色土 + 赤色土 | 72 % | C | Acidic, kaolinitic; Ksat ~4 mm/h; high erodibility |
+| **Shimajiri Maji** | 暗赤色土 | 18 % | B | Calcareous, on 琉球石灰岩; moderate infiltration |
+| **Lowland alluvial** | グライ土 + 褐色低地土 | 6 % | D (locally) | River valleys (Miyara / Nagura / Todoroki); paddy + vegetables |
+
+**Jaagaru (ジャーガル / 灰色台地土) is NOT an Ishigaki soil** — the MLIT 土壌図 returns zero polygons on the island. Jaagaru is a main-island Okinawa soil derived from 島尻層群 mudstone; Ishigaki's geology lacks that substrate. Earlier drafts listed Jaagaru as one of three Ishigaki soils in error; removed 2026-04-21. Use "lowland alluvial" instead for the high-runoff river-valley soils.
 
 Projection standard: **EPSG:32651** (UTM Zone 51N) throughout all spatial analysis.
 

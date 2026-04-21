@@ -98,8 +98,8 @@ Remaining 7 compounds → **monitoring only** (water concentrations), with tiere
 - **Generic Koc and DT50** are compiled in the PPDB (Lewis et al. 2016) and the USDA ARS Pesticide Properties DB. These are mostly from temperate soil assays — for our Ishigaki soils they are not directly reliable.
 - Kunigami Maaji (国頭マージ, HSG-C) is **kaolinite-dominated with very low organic C** → OC-normalized Koc is expected to **over-predict** sorption; mineral-surface sorption dominates instead (Spark & Swift 2002; Celis et al. 1997 on clay–pesticide interactions).
 - Shimajiri Maji is derived from uplifted coral limestone → calcareous soil chemistry, different sorption behaviour (Wauchope et al. 2002).
-- Jaagaru (HSG-D) — heavy clay marine mudstone — highest runoff risk (Assega et al. 2019).
-- **To our knowledge**, no published batch-sorption or incubation-degradation study covers the 4 priority pesticides × the 3 Okinawan soil types. This is a publishable gap and a necessary KAKENHI lab deliverable.
+- **Jaagaru (灰色台地土) is not an Ishigaki soil** (verified against MLIT 土壌図, 0 polygons on mun 207). The third soil class on Ishigaki is **lowland alluvial (グライ土 + 褐色低地土)**, which dominates the Miyara / Nagura / Todoroki river valleys and is where paddy rice and vegetables are grown. It receives runoff from upstream Kunigami / Shimajiri and is the near-coast soil through which pesticides pass to the reef.
+- **To our knowledge**, no published batch-sorption or incubation-degradation study covers the 4 priority pesticides × the 3 Ishigaki-relevant soil types (Kunigami Maaji cluster, Shimajiri Maji, lowland alluvial). This is a publishable gap and a necessary KAKENHI lab deliverable.
 
 ## 3.3 Recommended lab experiments (priority order)
 
@@ -150,18 +150,45 @@ Available: 1× EM current meter, 1× propeller current meter (river), 1× T-S lo
 
 **Seasonal repeat**: 2 trips minimum — **summer (Jun–Aug)** captures SW monsoon + typhoons; **winter (Dec–Feb)** captures NE monsoon regime. These are the dominant dynamical contrasts.
 
-**If an ADCP can be borrowed** (University of the Ryukyus, MRI, or JAMSTEC), a second moored profile doubles hydrodynamic validation power. Prioritise bottom-mounted upward-looking ADCP at one reef channel.
+~~**If an ADCP can be borrowed** (University of the Ryukyus, MRI, or JAMSTEC), a second moored profile doubles hydrodynamic validation power.~~ **PI decision 2026-04-21:** ADCP cannot be borrowed on this budget cycle. Drop ADCP from plan; rely on PI-owned EM current meter + propeller current meter + tide loggers (Protocol 05) for hydrodynamic validation.
 
-## 4.3 River discharge — essential
+## 4.3 River discharge — essential (public data + dams first, field measurement only where ungauged)
 
-SWAT+ → SCHISM one-way coupling requires **daily river discharge as a point-source boundary**. Without it, the coastal model has no pesticide input.
+SWAT+ → SCHISM coupling requires **daily Q as a point-source boundary** and **Q(t) for pesticide load L = C × Q**. Without a calibrated Q, the entire risk calculation is indefensible.
 
-Plan:
-- Install **pressure-level loggers with atmospheric compensation** (HOBO U20L + HOBO U20L-atm) at Miyara, Todoroki, Nagura + 1 small reef-adjacent stream.
-- Develop **stage-discharge rating curves** with the propeller meter using the velocity-area method (ISO 748:2007) — 5–10 flow stages per river, including one storm event per site.
-- Continuous logger-based Q + rating is far more informative than isolated high-accuracy spot measurements.
+**Budget constraint (500 k JPY/yr) and PI decision (2026-04-21):** ADCP cannot be borrowed. Strategy is therefore tiered to minimise field work:
 
-See `protocols/06_field_river_discharge.md`.
+### Tier 1 — MLIT / Okinawa Prefecture public gauge data (free)
+- **MLIT 水文水質データベース** (http://www1.river.go.jp/) — Miyara river almost certainly published; download before any field design.
+- Okinawa Prefecture 河川課 supplementary gauges — request catalogue.
+- If adequate 2015– daily Q exists, declare that river "gauged" and skip field effort there.
+
+### Tier 2 — Dam-operator data (free, but requires formal request; critical scientifically)
+Ishigaki's major agricultural rivers are **impounded**. Dams fundamentally alter both the hydrograph and the pesticide mass balance:
+- **Flow regulation** — coastal hydrograph ≠ catchment rainfall-runoff signal; SWAT+ must either model the reservoir or import dam outflow.
+- **Reservoir residence time** — days to months; Diuron photolysis and Fipronil partitioning to sediment during impoundment lower the load that reaches the reef by factors of 2–10× compared with a rainfall-only model.
+- **Spillway events** — during heavy rain, reservoir-integrated pesticide pulses are released in a burst not predictable from catchment rainfall-runoff alone.
+
+Known major Ishigaki dams (PI to confirm names/operators):
+- **Tomuru / Sokohara Dam (底原ダム)** — upper Miyara, agricultural irrigation, Okinawa Pref. 農林水産部 / 土地改良区.
+- **Makabe / Maezato Dam (真栄里 / 前勢岳ダム)** — water-supply watershed, Okinawa Pref. 企業局.
+- Additional smaller dams as applicable.
+
+Data to request from each operator (dual-path: 公文書公開請求 + KAKENHI research-collaboration letter):
+1. Daily + event-hourly **inflow 流入量** (validates SWAT+ upper-basin).
+2. Daily + event-hourly **outflow 放流量** (use directly as SCHISM downstream BC — more reliable than any model).
+3. Daily **reservoir storage / water level** (closes water balance).
+4. **Spillway event log** (align with Protocol 08.1 pulses).
+5. Operator's rating curve + catchment delineation.
+
+### Tier 3 — ADCP-free field measurement at ungauged streams only
+Target sites: **Nagura river** + **one Shiraho small stream**. (Todoroki already covered by 東工大 group; Miyara by Tiers 1–2.)
+
+Equipment (all without borrowing): HOBO U20L stage loggers (shared with Protocol 05 budget), PI-owned propeller current meter, one EC meter (~40 k JPY) for salt-dilution gauging, NaCl, autolevel rental for one cross-section survey. **Total ~72 k JPY for Tier 3, plus 0 JPY for Tiers 1–2.**
+
+Rating curve: velocity-area (ISO 748:2007) as primary; salt-dilution (Moore 2005 / ISO 9555-1:1994) for turbulent high-flow; slope-area Manning (Benson & Dalrymple 1967) as indirect fallback for the highest events. Target ≥ 8 gaugings per site spanning the stage range.
+
+See revised `protocols/06_field_river_discharge.md` for full details and data-request templates.
 
 ## 4.4 Habitat mapping — drone + AI at spring low tide
 
@@ -330,10 +357,41 @@ This spatialised pulsed-exposure risk assessment is the scientific novelty of th
 - **Fipronil metabolites** (sulfide, sulfone, desulfinyl): not included in routine monitoring.
 - **Thermistor chain / lagoon stratification**: not deployed.
 - **Coral indicator species**: deferred for later decision.
+- **Budget**: 500 k JPY/year. Drives all protocol downscaling below.
+- **ADCP / borrowed current instruments**: not available. Protocol 05 hydrodynamic validation uses only PI-owned EM + propeller current meters + tide loggers.
+- **ISCO 6712 auto-sampler (Protocol 08)**: unaffordable. Replaced by **two complementary budget protocols**:
+  - **Protocol 08.1** — manual hourly grab sampling during heavy-rain events only (typhoon / named-storm events out of scope; coverage limited to when PI is on-island).
+  - **Protocol 08.2** — DIY Arduino + PTFE-plumbed auto-sampler (~150–280 k JPY build cost) for unattended capture including nighttime and off-island events.
+  - The two protocols are complementary: 08.1 gives high-confidence manual sampling during trips; 08.2 extends coverage to the ~49 weeks/yr when PI is not on Ishigaki.
+  - Protocol 08 (ISCO 6712) remains the upgrade target if future funding allows.
+- **Drone (Protocol 09)**: Mavic 3M unaffordable; Protocol 09.1 uses PI-owned DJI Mini 3 Pro + Dronelink mission planning + WebODM (OpenDroneMap) photogrammetry. RGB-only → broad habitat classes only; seagrass-species-level mapping deferred.
+- **River discharge (Protocol 06)**: ADCP dropped. Tier-1 MLIT public gauge data + Tier-2 dam-operator data requests (Tomuru/Sokohara Dam, Makabe/Maezato Dam, etc.) come first. Tier-3 field gauging limited to Nagura + one Shiraho small stream, using PI-owned propeller current meter, salt-dilution (EC meter purchase ~40 k JPY), and slope-area Manning.
 
 ## Still-open items
 
-1. **Soil sampling** for lab experiments — can be done during field trip A; need ~2 kg fresh soil from 3 typical sites per soil type (Kunigami / Shimajiri / Jaagaru).
+1. **Soil sampling** for lab experiments (Protocols 01–02) — can be done during field trip A; need ~2 kg fresh topsoil from 3 typical sites per soil type. **Three types to sample (post-2026-04-21 correction):** Kunigami Maaji cluster, Shimajiri Maji, lowland alluvial (Jaagaru is NOT an Ishigaki soil; see §3.2).
+   - **Site selection uses the MLIT 土壌図 (soil map) already present in the repo**: `3土地分類基本調査図.zip` contains `土壌図.shp` + `.dbf` + `仕様書.xlsx`. Also included: 傾斜区分図 (slope), 地形分類図 (landform), 表層地質図 (surface geology).
+   - Workflow: unzip → filter to municipal code 207 → reproject to EPSG:32651 → intersect with `4土地利用現況図.zip` agricultural classes → pick 3 representative sugarcane/pineapple polygons per soil type.
+   - **9 recommended sample sites** (3 per soil type) based on largest MLIT polygons of each 土壌統:
+
+   All station coordinates below have been **verified by point-in-polygon** test against the MLIT 土壌図 (each point lands inside a polygon of the intended 土壌群):
+
+   | Code | Soil group | 土壌統群 / 土壌統 | Lat | Lon | Location / target crop |
+   |---|---|---|---|---|---|
+   | K1 | Kunigami cluster | 乾性赤色土 / 野底1 | 24.4840 | 124.2510 | Nosoko plateau, sugarcane |
+   | K2 | Kunigami cluster | 細粒黄色土 / 屋良 | 24.3970 | 124.1740 | Central plain (Yara), sugarcane + pineapple |
+   | K3 | Kunigami cluster | 乾性黄色土 / 久志岳1 | 24.5780 | 124.3240 | Northern tip (Ibaruma hinterland), sugarcane |
+   | S1 | Shimajiri Maji | 礫質暗赤色土 / 摩文仁 | 24.3640 | 124.2310 | Miyara south edge, sugarcane on Ryukyu limestone |
+   | S2 | Shimajiri Maji | 細粒暗赤色土 / 多良間 | 24.3520 | 124.1644 | Nagura south limestone terrace, pineapple |
+   | S3 | Shimajiri Maji | 礫質暗赤色土 / 摩文仁 | 24.4645 | 124.1386 | Kabira hinterland, pineapple / fruit trees |
+   | L1 | Lowland alluvial | 細粒強グライ土 / 名護 | 24.4160 | 124.2260 | Lower Miyara alluvium, paddy rice |
+   | L2 | Lowland alluvial | グライ土 (下層有機質) / 伊差川 | 24.4070 | 124.1610 | Nagura valley gley, paddy + vegetables |
+   | L3 | Lowland alluvial | 中粗粒褐色低地土 / 屋部 | 24.3580 | 124.2050 | Todoroki lower basin, vegetables |
+
+   See `study_design/figures/ishigaki_soil_map_sample_stations.png` for the map overlay.
+
+   - Collect ~2 kg topsoil (0–15 cm) + 5 bulk-density cores (100 cm³) per site; composite 5 auger cores within a 10 m × 10 m plot.
+   - Total: 1 day by car for all 9 sites from Ishigaki city.
 2. **SSD-based PNECs for the 3 compounds added by Kodama 2024** (BPMC, MEP, Malathion) — not in Onduka 2022 SSD analysis; will need literature compilation or delegated derivation.
 
 ---
@@ -349,6 +407,9 @@ This spatialised pulsed-exposure risk assessment is the scientific novelty of th
 - `study_design/protocols/05_field_hydrodynamic.md`
 - `study_design/protocols/06_field_river_discharge.md`
 - `study_design/protocols/07_field_passive_samplers.md`
-- `study_design/protocols/08_field_ISCO_storm.md`
-- `study_design/protocols/09_field_drone_habitat.md`
+- `study_design/protocols/08_field_ISCO_storm.md` (reference; unaffordable on 500 k/yr)
+- `study_design/protocols/08.1_field_manual_grab_storm.md` (budget alternative, heavy-rain only)
+- `study_design/protocols/08.2_field_DIY_autosampler.md` (DIY Arduino auto-sampler, unattended coverage)
+- `study_design/protocols/09_field_drone_habitat.md` (reference; Mavic 3M unaffordable)
+- `study_design/protocols/09.1_field_drone_habitat_minipro.md` (budget variant: Mini 3 Pro + Dronelink + WebODM)
 - `study_design/protocols/10_lab_GUTS_pulse_exposure.md`

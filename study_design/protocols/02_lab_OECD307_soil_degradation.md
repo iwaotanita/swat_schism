@@ -12,7 +12,9 @@ OECD Guideline 307 (2002): *Aerobic and Anaerobic Transformation in Soil*. DOI: 
 FOCUS kinetics guidance (2006) for degradation-kinetics fitting.
 
 # Rationale
-Half-lives in tropical/subtropical field conditions can differ by 2–5× from temperate lab values (Sheikh et al. 2012 for diuron; Gunasekara et al. 2007 for fipronil). Kunigami Maaji has low OM → slower microbial co-metabolism; Jaagaru has high clay / redox potential for shifting fipronil transformation pathway. No published OECD 307 study exists on Okinawan soils for our target compounds.
+Half-lives in tropical/subtropical field conditions can differ by 2–5× from temperate lab values (Sheikh et al. 2012 for diuron; Gunasekara et al. 2007 for fipronil). Kunigami Maaji cluster has low OM → slower microbial co-metabolism; Ishigaki lowland alluvial (gley + brown) has seasonally reducing conditions that can shift fipronil transformation pathways. No published OECD 307 study exists on Ishigaki soils for our target compounds.
+
+**Correction 2026-04-21:** the earlier version referenced "Jaagaru" as a high-clay soil with redox implications. Jaagaru does not occur on Ishigaki (MLIT 土壌図 = 0 polygons for 灰色台地土). Replaced with the Ishigaki-relevant **lowland alluvial** category, which is where the redox-driven fipronil transformation argument actually applies on this island.
 
 # Targets
 - 4 compounds × 3 soils × 2 temperatures = **24 incubation conditions**, each with 7 time-points and triplicates.

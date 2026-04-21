@@ -50,5 +50,6 @@ Soil,Kunigami Maaji (国頭マージ),Red soil (kaolinite-dominated),HSG,C,-,"As
 Soil,Kunigami Maaji (国頭マージ),Red soil (kaolinite-dominated),Ksat,4.0,mm/hr,"Assega et al. (2019)","Based on Todoroki river watershed study."
 Soil,Shimajiri Maji (島尻マジ),Dark red soil (calcareous),HSG,B,-,"Okinawa Pref. Agri Center","Better infiltration than Maaji; limestone-derived."
 Soil,Shimajiri Maji (島尻マジ),Dark red soil (calcareous),Ksat,3.6,mm/hr,"Okinawa Pref. Agri Center","Higher initial infiltration; moderate overall."
-Soil,Jaagaru (ジャーガル),Grey heavy clay (mudstone-derived),HSG,D,-,"Okinawa Pref. Agri Center","Marl, extremely low infiltration."
-Soil,Jaagaru (ジャーガル),Grey heavy clay (mudstone-derived),Ksat,1.2,mm/hr,"Okinawa Pref. Agri Center","Highest runoff risk among Okinawa soils."
+Soil,Lowland alluvial (グライ土 + 褐色低地土),Gley / brown lowland soils (river valleys),HSG,D,-,"MLIT 土地分類基本調査 土壌図 (Ishigaki mun 207)","Dominant in Miyara / Nagura / Todoroki river valleys; replaces Jaagaru in Ishigaki context."
+Soil,Lowland alluvial (グライ土 + 褐色低地土),Gley / brown lowland soils (river valleys),Ksat,TBD,mm/hr,"Literature compilation + OECD 106 supporting measurements","Measure locally; literature Ksat for gley 1–3 mm/hr typical."
+Soil,Jaagaru (ジャーガル),NOT APPLICABLE — absent on Ishigaki,HSG,—,-,"MLIT 土地分類基本調査 土壌図 (Ishigaki mun 207) — 0 polygons","Jaagaru is an Okinawa main-island soil; MLIT soil map shows zero 灰色台地土 polygons on Ishigaki. Previously listed in error; removed 2026-04-21."

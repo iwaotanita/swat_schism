@@ -8,11 +8,13 @@ linked_model_param: SWAT+ `koc`, `decay_s` (implicit), `sol_k` (via Kd)
 Determine equilibrium sorption isotherms (Freundlich K_f, 1/n; linear K_d; OC-normalized K_oc) of the 4 priority pesticides on the 3 dominant Ishigaki soil types, under tropical-relevant conditions.
 
 # Rationale
-Generic K_oc values (PPDB, Lewis et al. 2016) are derived mostly from temperate silicate/organic soils. Kunigami Maaji (kaolinite, low OC), Shimajiri Maji (calcareous), and Jaagaru (heavy clay) are not represented. Without local K_d values, the SWAT+ pesticide module is effectively uncalibrated for Ishigaki.
+Generic K_oc values (PPDB, Lewis et al. 2016) are derived mostly from temperate silicate/organic soils. Kunigami Maaji cluster (kaolinite, low OC), Shimajiri Maji (calcareous, on 琉球石灰岩), and Ishigaki lowland alluvial (gley + brown, river-valley) are not represented. Without local K_d values, the SWAT+ pesticide module is effectively uncalibrated for Ishigaki.
+
+**Correction 2026-04-21:** an earlier draft listed "Jaagaru" as one of the three soils. MLIT 土壌図 verification shows zero 灰色台地土 polygons on Ishigaki — Jaagaru is a main-island Okinawa soil and has been replaced here with **lowland alluvial** (dominant in Miyara / Nagura / Todoroki river valleys).
 
 # Targets
 - **Compounds (4):** fipronil, diuron, metribuzin, diazinon.
-- **Soils (3):** Kunigami Maaji, Shimajiri Maji, Jaagaru — sampled from 3 representative field sites per soil type (9 composite field samples; combined within soil type to one bulk working soil).
+- **Soils (3):** Kunigami Maaji cluster, Shimajiri Maji, lowland alluvial — sampled from 3 field sites per soil type (9 composite field samples; combined within soil type to one bulk working soil). Site coordinates in `study_design/memo.md` §7 Still-open items.
 
 # Reference guideline
 OECD Guideline 106 (adopted 2000): *Adsorption-Desorption Using a Batch Equilibrium Method*. DOI: 10.1787/9789264069602-en.
