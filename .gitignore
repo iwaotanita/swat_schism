@@ -52,3 +52,6 @@ critical_mesh_issues.txt
 .claude/
 node_modules/
 package-lock.json
+
+# QSWAT+ tutorial / demo projects (not Ishigaki production)
+swat_plus/robit_demo_3.1/
