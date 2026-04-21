@@ -209,6 +209,70 @@ def step3_remove_hanging_nodes(node_x, node_y, node_h, elements,
     return node_x, node_y, node_h, elements, open_segs, land_segs
 
 
+def step0_collapse_short_edges(node_x, node_y, node_h, elements,
+                               open_segs, land_segs, min_edge_m):
+    """Merge node pairs whose edge length < min_edge_m (hard floor enforcement).
+
+    Uses equirectangular metres. Builds a KD-tree of node positions and for
+    every pair within min_edge_m, maps the higher-ID node to the lower-ID
+    representative (union-find). All element + boundary references are
+    rewritten; resulting zero-area elements are left for step1 to drop.
+    """
+    print(f"\n--- STEP 0: Collapse edges shorter than {min_edge_m}m ---")
+    nn = len(node_x)
+    lat0 = float(np.mean(node_y))
+    kx = 111320.0 * np.cos(np.radians(lat0))
+    ky = 111000.0
+    coords_m = np.column_stack((node_x * kx, node_y * ky))
+
+    from scipy.spatial import cKDTree
+    tree = cKDTree(coords_m)
+    pairs = tree.query_pairs(r=min_edge_m)
+    if not pairs:
+        print("  No sub-floor node pairs found.")
+        return node_x, node_y, node_h, elements, open_segs, land_segs
+
+    # Union-find: always point higher-ID → lower-ID representative
+    parent = np.arange(nn)
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for a, b in pairs:
+        ra, rb = find(a), find(b)
+        if ra == rb:
+            continue
+        lo, hi = (ra, rb) if ra < rb else (rb, ra)
+        parent[hi] = lo
+
+    remap = np.array([find(i) for i in range(nn)])
+    n_merged = int((remap != np.arange(nn)).sum())
+    print(f"  Collapsed {n_merged} nodes ({len(pairs)} close pairs)")
+
+    # Rewrite elements (1-indexed → 0-indexed remap → 1-indexed)
+    for i in range(len(elements)):
+        for j in range(3):
+            elements[i, j] = remap[elements[i, j] - 1] + 1
+
+    # Rewrite boundary node lists, compressing consecutive duplicates
+    def rewrite(segs):
+        out = []
+        for seg in segs:
+            new = [remap[n - 1] + 1 for n in seg]
+            dedup = [new[0]]
+            for n in new[1:]:
+                if n != dedup[-1]:
+                    dedup.append(n)
+            if len(dedup) >= 2:
+                out.append(dedup)
+        return out
+
+    return node_x, node_y, node_h, elements, rewrite(open_segs), rewrite(land_segs)
+
+
 def step4_heal_boundary_gaps(node_x, node_y, elements, open_segs, land_segs):
     """Fix boundary gaps by finding connecting paths through mesh edges."""
     print("\n--- STEP 4: Heal boundary gaps ---")
@@ -297,6 +361,12 @@ def main():
 
     header, node_x, node_y, node_h, elements, open_segs, land_segs = \
         load_hgrid(infile)
+
+    # Step 0: Collapse sub-floor edges (hard 5m floor)
+    node_x, node_y, node_h, elements, open_segs, land_segs = \
+        step0_collapse_short_edges(
+            node_x, node_y, node_h, elements, open_segs, land_segs,
+            min_edge_m=5.0)
 
     # Step 1: Remove degenerate elements
     elements, open_segs, land_segs = step1_remove_degenerates(

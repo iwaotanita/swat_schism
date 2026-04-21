@@ -18,6 +18,7 @@ Input:
   ../bathymetry/input_data/ishigaki_reef.pkl               (Phase 2b)
   ../bathymetry/input_data/ishigaki_mangrove.pkl           (Phase 2b)
   ../bathymetry/input_data/ishigaki_stream_mouths.pkl      (Phase 2b)
+  ../bathymetry/input_data/ishigaki_lowtide_line.pkl       (Phase 1, M7021 低潮線)
 Output:
   hgrid.gr3  (SCHISM horizontal grid, lon/lat, positive depth)
 """
@@ -238,6 +239,7 @@ coastline_path = os.path.join(input_dir, 'ishigaki_coastline.pkl')
 reef_path = os.path.join(input_dir, 'ishigaki_reef.pkl')
 mangrove_path = os.path.join(input_dir, 'ishigaki_mangrove.pkl')
 stream_mouths_path = os.path.join(input_dir, 'ishigaki_stream_mouths.pkl')
+lowtide_path = os.path.join(input_dir, 'ishigaki_lowtide_line.pkl')
 output_hgrid = os.path.join(base_path, 'hgrid.gr3')
 
 # Domain (must match Phase 1 bathymetry extraction)
@@ -249,10 +251,11 @@ DOMAIN = {
 }
 
 # Mesh resolution parameters
-MIN_SIZE = 10.0       # metres — minimum element size at coast/stream mouths
-MAX_SIZE = 2000.0     # metres — maximum element size far offshore
-EXPANSION_RATE = 0.1  # metres of size increase per metre of distance from coast
-MESH_SIZE_MIN = 9.0   # metres — Gmsh hard floor (prevents CFL surprise)
+MIN_SIZE = 10.0        # metres — minimum element size at coast/stream mouths
+REEF_MIN_SIZE = 30.0   # metres — minimum at reef edges (低潮線/OSM reef)
+MAX_SIZE = 2000.0      # metres — maximum element size far offshore
+EXPANSION_RATE = 0.1   # metres of size increase per metre of distance from coast
+MESH_SIZE_MIN = 5.0    # metres — hard boundary floor; piers are all ≥10m wide
 
 # Size field raster resolution (dual-resolution, same approach as Solomon)
 # 50m fine raster is sufficient because the size field varies linearly
@@ -282,7 +285,7 @@ log("SCHISM Mesh Generator — Ishigaki Island")
 log("=" * 60)
 log(f"Domain: lon [{DOMAIN['lon_min']}, {DOMAIN['lon_max']}], "
     f"lat [{DOMAIN['lat_min']}, {DOMAIN['lat_max']}]")
-log(f"Resolution: {MIN_SIZE}m (coast) -> {MAX_SIZE}m (offshore)")
+log(f"Resolution: {MIN_SIZE}m (coast), {REEF_MIN_SIZE}m (reef) -> {MAX_SIZE}m (offshore)")
 log(f"Expansion rate: {EXPANSION_RATE}")
 log(f"Mesh size floor: {MESH_SIZE_MIN}m")
 log("")
@@ -329,6 +332,13 @@ if os.path.exists(stream_mouths_path):
         stream_mouths_gdf = pickle.load(f)
     log(f"  Stream mouths: {len(stream_mouths_gdf)} points")
 
+# Low-tide line (低潮線) from M7021 — detailed reef edge geometry
+lowtide_gdf = None
+if os.path.exists(lowtide_path):
+    with open(lowtide_path, 'rb') as f:
+        lowtide_gdf = pickle.load(f)
+    log(f"  Low-tide line (低潮線): {len(lowtide_gdf)} lines")
+
 log(f"Data loaded. Memory: {get_mem()}")
 
 # =====================================================================
@@ -343,8 +353,11 @@ log(f"  Projected domain: ({x0:.0f}, {y0:.0f}) to ({x1:.0f}, {y1:.0f}) m")
 
 # ------------------------------------------------------------------
 # 2a. Extract coast / reef / mangrove / stream-mouth points for KD-Tree
+#     Coast + mangrove + streams → MIN_SIZE (10m)
+#     OSM reef + 低潮線 → REEF_MIN_SIZE (30m, yields to coast if finer)
 # ------------------------------------------------------------------
 coast_pts = []
+reef_pts = []
 all_island_polys = []
 
 # Coast points from coastline polygons
@@ -374,7 +387,7 @@ if np.any(coast_mask):
     log(f"  Added {np.sum(coast_mask):,} coast points from bathymetry "
         f"point cloud (depth=0)")
 
-# Reef boundary points
+# Reef boundary points → reef_pts (REEF_MIN_SIZE)
 if reef_gdf is not None:
     for geom in reef_gdf.geometry:
         if not geom or geom.is_empty:
@@ -386,10 +399,10 @@ if reef_gdf is not None:
                     maxy < DOMAIN['lat_min'] or miny > DOMAIN['lat_max']):
                 continue
             simple = poly.simplify(
-                MIN_SIZE / 111320.0, preserve_topology=True)
+                REEF_MIN_SIZE / 111320.0, preserve_topology=True)
             coords = np.array(simple.exterior.coords)
             px, py = transformer.transform(coords[:, 0], coords[:, 1])
-            coast_pts.extend(np.column_stack((px, py)))
+            reef_pts.extend(np.column_stack((px, py)))
 
 # Mangrove boundary points
 if mangrove_gdf is not None:
@@ -409,18 +422,42 @@ if stream_mouths_gdf is not None:
             px, py = transformer.transform(geom.x, geom.y)
             coast_pts.append([px, py])
 
+# Low-tide line (低潮線) → reef_pts (REEF_MIN_SIZE)
+if lowtide_gdf is not None:
+    n_lt = 0
+    for geom in lowtide_gdf.geometry:
+        if not geom or geom.is_empty:
+            continue
+        simple = geom.simplify(
+            REEF_MIN_SIZE / 2 / 111320.0, preserve_topology=True)
+        lines = ([simple] if simple.geom_type == 'LineString'
+                 else list(simple.geoms))
+        for line in lines:
+            if line.is_empty or line.length == 0:
+                continue
+            coords = np.array(line.coords)
+            px, py = transformer.transform(coords[:, 0], coords[:, 1])
+            reef_pts.extend(np.column_stack((px, py)))
+            n_lt += len(coords)
+    log(f"  Added {n_lt:,} low-tide line (低潮線) points to reef KD-Tree")
+
 coast_pts = np.array(coast_pts)
-log(f"  Total coast/reef/stream KD-Tree points: {len(coast_pts):,}")
+reef_pts = np.array(reef_pts) if reef_pts else np.empty((0, 2))
+log(f"  Coast KD-Tree points: {len(coast_pts):,} (MIN_SIZE={MIN_SIZE}m)")
+log(f"  Reef KD-Tree points:  {len(reef_pts):,} (REEF_MIN_SIZE={REEF_MIN_SIZE}m)")
 
 # ------------------------------------------------------------------
-# 2b. Build KD-Tree and dual-resolution raster (same as Solomon)
+# 2b. Build KD-Trees and dual-resolution raster (same as Solomon)
 # ------------------------------------------------------------------
-tree = cKDTree(coast_pts)
+coast_tree = cKDTree(coast_pts)
+reef_tree = cKDTree(reef_pts) if len(reef_pts) > 0 else None
 
-# Fine raster region: bounding box of coast points + buffer
+# Fine raster region: bounding box of all refinement points + buffer
+all_ref_pts = (np.vstack((coast_pts, reef_pts)) if len(reef_pts) > 0
+               else coast_pts)
 coast_proj_bounds = [
-    coast_pts[:, 0].min(), coast_pts[:, 1].min(),
-    coast_pts[:, 0].max(), coast_pts[:, 1].max(),
+    all_ref_pts[:, 0].min(), all_ref_pts[:, 1].min(),
+    all_ref_pts[:, 0].max(), all_ref_pts[:, 1].max(),
 ]
 fine_x0 = coast_proj_bounds[0] - RASTER_BUFFER
 fine_y0 = coast_proj_bounds[1] - RASTER_BUFFER
@@ -451,15 +488,23 @@ log(f"  Size field points: {len(all_sf_pts):,} "
 # ------------------------------------------------------------------
 # 2c. Query KD-Tree and compute target sizes
 # ------------------------------------------------------------------
-log("  Querying KD-Tree...")
-dists, _ = tree.query(all_sf_pts, workers=-1)
+log("  Querying coast KD-Tree...")
+coast_dists, _ = coast_tree.query(all_sf_pts, workers=-1)
+coast_sizes = np.maximum(
+    MIN_SIZE, MIN_SIZE + np.maximum(0, coast_dists) * EXPANSION_RATE)
 
-# Uniform size formula: size = MIN_SIZE + EXPANSION_RATE * distance
-target_sizes = np.maximum(
-    MIN_SIZE, MIN_SIZE + np.maximum(0, dists) * EXPANSION_RATE)
+if reef_tree is not None:
+    log("  Querying reef KD-Tree...")
+    reef_dists, _ = reef_tree.query(all_sf_pts, workers=-1)
+    reef_sizes = np.maximum(
+        REEF_MIN_SIZE, REEF_MIN_SIZE + np.maximum(0, reef_dists) * EXPANSION_RATE)
+    target_sizes = np.minimum(coast_sizes, reef_sizes)
+else:
+    target_sizes = coast_sizes
+
 target_sizes = np.minimum(target_sizes, MAX_SIZE)
 
-log(f"  Size field range: {target_sizes.min():.1f} - {target_sizes.max():.1f} m")
+log(f"  Final size field: {target_sizes.min():.1f} - {target_sizes.max():.1f} m")
 log(f"Phase 2 Complete. Memory: {get_mem()}")
 
 # =====================================================================
@@ -495,10 +540,16 @@ for poly in all_island_polys:
 # between islands — critical for nearshore pesticide transport
 buf = 5.0
 merged_land = unary_union(proj_islands).buffer(buf).buffer(-buf).buffer(0)
+# Simplify with MESH_SIZE_MIN tolerance to remove sub-floor wiggles that
+# would otherwise cross the domain boundary multiple times — each crossing
+# creates an intersection vertex that Gmsh meshes into a degenerate
+# (0° angle) triangle.  MESH_SIZE_MIN (5m) is the mesh floor, so finer
+# features can't be resolved anyway.
+merged_land = merged_land.simplify(MESH_SIZE_MIN, preserve_topology=True)
 merged_land = make_valid(merged_land)
 land_area_km2 = merged_land.area / 1e6
 log(f"  Merged land: {land_area_km2:.1f} km2 "
-    f"(buffer={buf:.0f}m for gap closure)")
+    f"(buffer={buf:.0f}m, simplify={MESH_SIZE_MIN:.0f}m)")
 
 # ------------------------------------------------------------------
 # 3b. Create domain polygon (densified for projection accuracy)
@@ -522,9 +573,6 @@ except shapely.errors.GEOSException:
         level="WARN")
     ocean_geom = shapely.difference(domain_poly, merged_land, grid_size=1.0)
 ocean_geom = make_valid(ocean_geom)
-# Skip ocean erosion/dilation — it closes narrow channels in ports,
-# pier waterways, and inter-island passages that are critical for
-# nearshore pesticide transport modelling
 
 if ocean_geom.geom_type == 'Polygon':
     ocean_polys = [ocean_geom]
@@ -552,14 +600,23 @@ def classify_seg(p1_ll, p2_ll, lon0, lat0, lon1, lat1):
 
 land_group_counter = 5
 group_to_lines = defaultdict(list)
-pt_cache = {}
+pt_grid = {}  # spatial hash: (gx,gy) -> [(px, py, tag), ...]
 
 
 def get_pt(px, py):
-    key = (round(px, 1), round(py, 1))
-    if key not in pt_cache:
-        pt_cache[key] = geo.addPoint(px, py, 0, MAX_SIZE)
-    return pt_cache[key]
+    """Add a Gmsh point, reusing any existing point within MESH_SIZE_MIN."""
+    gx = int(px // MESH_SIZE_MIN)
+    gy = int(py // MESH_SIZE_MIN)
+    for dx in range(-1, 2):
+        for dy in range(-1, 2):
+            cell = (gx + dx, gy + dy)
+            if cell in pt_grid:
+                for cx, cy, tag in pt_grid[cell]:
+                    if (px - cx) ** 2 + (py - cy) ** 2 < MESH_SIZE_MIN ** 2:
+                        return tag
+    tag = geo.addPoint(px, py, 0, MAX_SIZE)
+    pt_grid.setdefault((gx, gy), []).append((px, py, tag))
+    return tag
 
 
 all_surfs = []

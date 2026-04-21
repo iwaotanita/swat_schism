@@ -32,10 +32,12 @@ M7021_DIR = os.path.expanduser(
 )
 CONTOUR_SHP = os.path.join(M7021_DIR, 'M7021_先島諸島_等深線.shp')
 COASTLINE_SHP = os.path.join(M7021_DIR, 'M7021_先島諸島_海岸線.shp')
+LOWTIDE_SHP = os.path.join(M7021_DIR, 'M7021_先島諸島_低潮線.shp')
 
 OUTPUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'input_data')
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 OUTPUT_PATH = os.path.join(OUTPUT_DIR, 'ishigaki_bathymetry_points.pkl')
+LOWTIDE_OUTPUT = os.path.join(OUTPUT_DIR, 'ishigaki_lowtide_line.pkl')
 
 # Ishigaki domain (lon/lat, WGS84)
 # Ishigaki land (~124.05–124.35, ~24.30–24.62) + ~10km offshore buffer
@@ -81,6 +83,15 @@ coastline_ishi = coastline.cx[
     DOMAIN['lat_min']:DOMAIN['lat_max']
 ]
 print(f"  Ishigaki coastline features: {len(coastline_ishi)}")
+print()
+
+print("Loading M7021 low-tide line (低潮線)...")
+lowtide = gpd.read_file(LOWTIDE_SHP, encoding='Shift-JIS')
+lowtide_ishi = lowtide.cx[
+    DOMAIN['lon_min']:DOMAIN['lon_max'],
+    DOMAIN['lat_min']:DOMAIN['lat_max']
+]
+print(f"  Ishigaki 低潮線 features: {len(lowtide_ishi)}")
 print()
 
 # =====================================================================
@@ -154,6 +165,17 @@ with open(OUTPUT_PATH, 'wb') as f:
 file_size_mb = os.path.getsize(OUTPUT_PATH) / 1e6
 print(f"  Saved to: {OUTPUT_PATH}")
 print(f"  File size: {file_size_mb:.1f} MB")
+print()
+
+# Save 低潮線 (low-tide line) as GeoDataFrame pickle for mesh refinement
+print("Saving 低潮線 (low-tide line) for mesh refinement...")
+lowtide_ishi_clean = lowtide_ishi[~lowtide_ishi.geometry.is_empty].copy()
+lowtide_ishi_clean.crs = 'EPSG:4326'
+with open(LOWTIDE_OUTPUT, 'wb') as f:
+    pickle.dump(lowtide_ishi_clean, f)
+lowtide_ishi_clean.to_file(
+    os.path.join(OUTPUT_DIR, 'ishigaki_lowtide_line.gpkg'), driver='GPKG')
+print(f"  Saved: {LOWTIDE_OUTPUT} ({len(lowtide_ishi_clean)} lines)")
 print()
 
 # =====================================================================

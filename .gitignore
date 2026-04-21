@@ -39,11 +39,14 @@ pip-delete-this-directory.txt
 *.opt
 hgrid.gr3
 hgrid.ll
+hgrid.2dm
 vgrid.in
 param.nml
 bctides.in
 *.th
 *.nc
+*.geojson
+critical_mesh_issues.txt
 
 # Local settings
 .claude/
