@@ -1,0 +1,441 @@
+"""
+Watershed delineation via WhiteboxTools.
+
+Pipeline:
+  1. BreachDepressionsLeastCost on the 5 m DEM
+  2. D8Pointer + D8FlowAccumulation
+  3. ExtractStreams at a user-chosen accumulation threshold (default 400 cells = 0.01 km^2)
+  4. Build pour points:
+       - stream mouths: stream pixels that border DEM nodata (= coast)
+       - dam/reservoir outlets: snapped centroid of every inland 海・ダム・池など polygon
+  5. Watershed (WBT) using the combined pour points
+  6. Vectorize streams, catchments, outlets -> GeoJSON in swat_plus/data/watersheds/
+
+All rasters written in EPSG:32651 at 5 m.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+from pathlib import Path
+
+import geopandas as gpd
+import numpy as np
+import rasterio
+import whitebox
+from rasterio.features import shapes as rio_shapes
+from scipy import ndimage
+from shapely.geometry import LineString, Point, shape
+
+ROOT = Path("/mnt/c/Users/iwaot/Documents/pesticide/kakenhi_2025_Kodama_sensei/model")
+DEM = ROOT / "swat_plus/data/dem/ishigaki_5m_utm51n.tif"
+OUT = ROOT / "swat_plus/data/watersheds"
+WORK = OUT / "wbt_work"
+
+
+def wbt_tool(wbt: whitebox.WhiteboxTools, name: str, **kwargs):
+    """Call a WBT tool and raise if it returns non-zero."""
+    fn = getattr(wbt, name)
+    rc = fn(**kwargs)
+    if rc != 0:
+        raise RuntimeError(f"WBT {name} failed (rc={rc})")
+
+
+def build_coast_pour_points(stream_tif: Path, dem_tif: Path, acc_tif: Path,
+                             min_mouth_cells: int) -> np.ndarray:
+    """Return (N, 2) array of (x, y) for one pour point per coastal drainage.
+
+    A "mouth" is a stream pixel adjacent to DEM nodata (sea). Adjacent mouth
+    pixels belong to the same drainage, so we cluster them with 8-connectivity
+    and keep the pixel of maximum accumulation in each cluster. Clusters whose
+    peak accumulation is below `min_mouth_cells` are dropped (they are
+    hillslope rills, not streams).
+    """
+    with rasterio.open(stream_tif) as s, rasterio.open(dem_tif) as d, \
+            rasterio.open(acc_tif) as a:
+        streams = s.read(1)
+        dem = d.read(1)
+        acc = a.read(1)
+        transform = s.transform
+        s_mask = (streams == 1)
+        nd = np.isnan(dem) if d.nodata is None or np.isnan(d.nodata) else (dem == d.nodata)
+        neigh = np.zeros_like(nd)
+        neigh[1:, :] |= nd[:-1, :]
+        neigh[:-1, :] |= nd[1:, :]
+        neigh[:, 1:] |= nd[:, :-1]
+        neigh[:, :-1] |= nd[:, 1:]
+        mouths = s_mask & neigh
+        # Cluster (8-connectivity) and pick peak-accumulation pixel per cluster
+        lbl, n = ndimage.label(mouths, structure=np.ones((3, 3), dtype=bool))
+        pts = []
+        for i in range(1, n + 1):
+            comp = (lbl == i)
+            peak = np.nanmax(acc[comp])
+            if peak < min_mouth_cells:
+                continue
+            comp_acc = np.where(comp, acc, -np.inf)
+            y, x = np.unravel_index(int(np.argmax(comp_acc)), comp_acc.shape)
+            xx, yy = rasterio.transform.xy(transform, y, x)
+            pts.append((xx, yy))
+    return np.array(pts) if pts else np.zeros((0, 2))
+
+
+def pond_interior_max_acc(pond_gdf: gpd.GeoDataFrame, acc_tif: Path
+                           ) -> tuple[np.ndarray, np.ndarray]:
+    """For each pond polygon, return (xy of max-acc interior pixel, acc value).
+    Used for both on-stream dams (classification) and pond-catchment tracing.
+    """
+    from rasterio.features import rasterize
+    with rasterio.open(acc_tif) as a:
+        acc = a.read(1)
+        transform = a.transform
+        shape_ = acc.shape
+    xy = np.full((len(pond_gdf), 2), np.nan)
+    peak = np.full(len(pond_gdf), np.nan)
+    for i, geom in enumerate(pond_gdf.geometry):
+        mask = rasterize([(geom, 1)], out_shape=shape_, transform=transform,
+                         fill=0, dtype="uint8").astype(bool)
+        if not mask.any():
+            continue
+        vals = np.where(mask, acc, -np.inf)
+        peak[i] = float(np.nanmax(vals))
+        y, x = np.unravel_index(int(np.argmax(vals)), shape_)
+        xy[i] = rasterio.transform.xy(transform, y, x)
+    return xy, peak
+
+
+def dam_outlet_points(dam_gdf: gpd.GeoDataFrame, acc_tif: Path,
+                       min_dam_acc_cells: int) -> tuple[np.ndarray, np.ndarray]:
+    """Classify each pond polygon by its interior max-accumulation. Ponds with
+    max(acc) >= min_dam_acc_cells are on-stream dams → return their outlet
+    points and kept indices."""
+    xy, peak = pond_interior_max_acc(dam_gdf, acc_tif)
+    keep = (peak >= min_dam_acc_cells) & np.isfinite(peak)
+    keep_idx = np.where(keep)[0]
+    pts = xy[keep] if keep.any() else np.zeros((0, 2))
+    return pts, keep_idx
+
+
+LANDUSE_SHP = ROOT / ("swat_plus/data/physical_base/landuse/④土地利用現況図/"
+                      "GISデータ（土地利用現況図）/H28年3月_石垣・与那国地域.shp")
+
+# TIMOKU categories that indicate ag fields producing sediment + pesticide runoff
+AG_RUNOFF_TIMOKU = {"サトウキビ畑", "パイナップル畑", "普通畑", "田", "果樹園",
+                    "その他の樹木畑", "牧場・牧草地", "温室"}
+
+
+def count_stream_pixels_inside(pond_gdf: gpd.GeoDataFrame, stream_tif: Path
+                                 ) -> np.ndarray:
+    """For each pond, count stream-raster pixels whose centre falls inside the
+    pond polygon. Used to distinguish 'dam spanning a stream' from 'pond
+    beside a stream'."""
+    from rasterio.features import rasterize
+    with rasterio.open(stream_tif) as s:
+        streams = (s.read(1) == 1)
+        transform = s.transform
+        shape_ = streams.shape
+    counts = np.zeros(len(pond_gdf), dtype=np.int32)
+    for i, geom in enumerate(pond_gdf.geometry):
+        mask = rasterize([(geom, 1)], out_shape=shape_, transform=transform,
+                         fill=0, dtype="uint8").astype(bool)
+        counts[i] = int((mask & streams).sum())
+    return counts
+
+
+def enrich_off_stream_ponds(pond_gdf: gpd.GeoDataFrame, acc_tif: Path,
+                             d8_tif: Path, wbt: whitebox.WhiteboxTools,
+                             work: Path) -> gpd.GeoDataFrame:
+    """Compute contributing-area + upstream-landuse attributes for each off-
+    stream pond, using a dedicated WBT Watershed run with pond interior max-
+    acc pixels as pour points."""
+    if len(pond_gdf) == 0:
+        pond_gdf = pond_gdf.copy()
+        pond_gdf["contributing_area_km2"] = np.nan
+        pond_gdf["upstream_landuse_top3"] = ""
+        pond_gdf["ag_fraction"] = np.nan
+        pond_gdf["likely_sediment_basin"] = False
+        return pond_gdf
+
+    pond_gdf = pond_gdf.reset_index(drop=True).copy()
+    xy, peak = pond_interior_max_acc(pond_gdf, acc_tif)
+    # For ponds with no usable interior pixel, fall back to centroid
+    fallback = ~np.isfinite(xy[:, 0])
+    if fallback.any():
+        c = pond_gdf.geometry.centroid
+        xy[fallback, 0] = c.x.values[fallback]
+        xy[fallback, 1] = c.y.values[fallback]
+
+    pp_shp = str(work / "pond_pour_points.shp")
+    pond_gdf["pond_idx"] = np.arange(1, len(pond_gdf) + 1, dtype=np.int32)
+    pp = gpd.GeoDataFrame(
+        {"FID": pond_gdf["pond_idx"].astype(np.int32),
+         "geometry": [Point(x, y) for x, y in xy]},
+        crs="EPSG:32651",
+    )
+    pp.to_file(pp_shp, driver="ESRI Shapefile")
+
+    pond_catch_tif = str(work / "pond_catchments.tif")
+    wbt_tool(wbt, "watershed",
+             d8_pntr=str(d8_tif), pour_pts=pp_shp, output=pond_catch_tif)
+
+    # Load landuse
+    lu = gpd.read_file(LANDUSE_SHP).to_crs(32651)
+    lu["geometry"] = lu.geometry.make_valid()
+
+    # Polygonize pond catchments → per-pond polygon
+    with rasterio.open(pond_catch_tif) as r:
+        arr = r.read(1)
+        transform = r.transform
+        nodata = r.nodata
+    mask = arr != nodata if nodata is not None else ~np.isnan(arr)
+    polys: dict[int, list] = {}
+    for geom, val in rio_shapes(arr, mask=mask, transform=transform):
+        polys.setdefault(int(val), []).append(shape(geom))
+    # merge per pond_idx
+    from shapely.ops import unary_union
+    contrib_km2 = np.zeros(len(pond_gdf))
+    top3 = [""] * len(pond_gdf)
+    ag_frac = np.zeros(len(pond_gdf))
+    for i, pid in enumerate(pond_gdf["pond_idx"]):
+        if pid not in polys:
+            continue
+        cat_geom = unary_union(polys[pid])
+        contrib_km2[i] = cat_geom.area / 1e6
+        # Landuse fractions within the catchment
+        sel = lu[lu.geometry.intersects(cat_geom)]
+        if len(sel) == 0:
+            continue
+        sel = sel.copy()
+        sel["clip_area"] = sel.geometry.intersection(cat_geom).area
+        by_cat = sel.groupby("TIMOKU")["clip_area"].sum().sort_values(ascending=False)
+        total = by_cat.sum()
+        if total <= 0:
+            continue
+        top3[i] = "; ".join(f"{k}:{v/total*100:.0f}%" for k, v in by_cat.head(3).items())
+        ag_frac[i] = by_cat[by_cat.index.isin(AG_RUNOFF_TIMOKU)].sum() / total
+
+    pond_gdf["contributing_area_km2"] = contrib_km2
+    pond_gdf["upstream_landuse_top3"] = top3
+    pond_gdf["ag_fraction"] = ag_frac
+    # Heuristic: likely_sediment_basin if ≥60% ag upstream AND contributing area > 1 ha
+    pond_gdf["likely_sediment_basin"] = (
+        (ag_frac >= 0.60) & (contrib_km2 >= 0.01)
+    )
+    return pond_gdf
+
+
+def fill_hillslope_gaps(watersheds_tif: Path, dem_tif: Path,
+                        out_tif: Path) -> tuple[int, set[int]]:
+    """Assign unassigned land pixels (DEM valid, watershed nodata) to new
+    basin IDs by connected-component labeling. Returns (n_new, new_id_set).
+    """
+    with rasterio.open(watersheds_tif) as w:
+        wsh = w.read(1).astype("int32")
+        profile = w.profile
+        wsh_nd = w.nodata
+    with rasterio.open(dem_tif) as d:
+        dem = d.read(1)
+        land = ~(np.isnan(dem) if (d.nodata is None or np.isnan(d.nodata))
+                  else (dem == d.nodata))
+    assigned = (wsh != wsh_nd) if wsh_nd is not None else (wsh != 0)
+    gap = land & ~assigned
+    lbl, n = ndimage.label(gap, structure=np.ones((3, 3), dtype=bool))
+    # Start from an output that is 0 everywhere, copy in assigned cells only
+    out = np.zeros_like(wsh, dtype="int32")
+    out[assigned] = wsh[assigned].astype("int32")
+    new_ids: set[int] = set()
+    if n > 0:
+        max_id = int(out[assigned].max()) if assigned.any() else 0
+        offsets = np.where(lbl > 0, lbl + max_id, 0).astype("int32")
+        out = np.where(gap, offsets, out).astype("int32")
+        new_ids = set(range(max_id + 1, max_id + n + 1))
+    profile.update(dtype="int32", nodata=0, compress="lzw")
+    with rasterio.open(out_tif, "w", **profile) as dst:
+        dst.write(out.astype("int32"), 1)
+    return n, new_ids
+
+
+def vectorize_streams(stream_tif: Path, pointer_tif: Path, out_geojson: Path) -> int:
+    """Polygonize the stream raster as line segments, one per D8 step.
+
+    Each stream pixel contributes one segment from its centre to the centre
+    of its D8 downstream neighbour. WBT encodes D8 as 1(E),2(NE),4(N),8(NW),
+    16(W),32(SW),64(S),128(SE).
+    """
+    d8_dx = {1: 1, 2: 1, 4: 0, 8: -1, 16: -1, 32: -1, 64: 0, 128: 1}
+    d8_dy = {1: 0, 2: -1, 4: -1, 8: -1, 16: 0, 32: 1, 64: 1, 128: 1}
+    with rasterio.open(stream_tif) as s, rasterio.open(pointer_tif) as p:
+        streams = s.read(1)
+        ptr = p.read(1)
+        transform = s.transform
+        s_mask = (streams == 1)
+        ys, xs = np.where(s_mask)
+        lines = []
+        for y, x in zip(ys, xs):
+            code = int(ptr[y, x])
+            if code not in d8_dx:
+                continue
+            ny, nx = y + d8_dy[code], x + d8_dx[code]
+            x0, y0 = rasterio.transform.xy(transform, y, x)
+            x1, y1 = rasterio.transform.xy(transform, ny, nx)
+            lines.append(LineString([(x0, y0), (x1, y1)]))
+    gdf = gpd.GeoDataFrame({"geometry": lines}, crs="EPSG:32651")
+    gdf.to_file(out_geojson, driver="GeoJSON")
+    return len(gdf)
+
+
+def polygonize_catchments(catch_tif: Path, out_geojson: Path) -> int:
+    with rasterio.open(catch_tif) as r:
+        arr = r.read(1)
+        transform = r.transform
+        nodata = r.nodata
+    mask = arr != nodata if nodata is not None else ~np.isnan(arr)
+    feats = []
+    for geom, val in rio_shapes(arr, mask=mask, transform=transform):
+        if val == nodata:
+            continue
+        feats.append({"basin_id": int(val), "geometry": shape(geom)})
+    gdf = gpd.GeoDataFrame(feats, crs="EPSG:32651")
+    # merge pieces with the same basin_id
+    gdf = gdf.dissolve(by="basin_id", as_index=False)
+    gdf["area_km2"] = gdf.geometry.area / 1e6
+    gdf.to_file(out_geojson, driver="GeoJSON")
+    return len(gdf)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--stream-threshold", type=int, default=400,
+                    help="Min flow-accumulation cells to define a stream (default 400 = 0.01 km2 at 5 m)")
+    ap.add_argument("--snap-dist", type=float, default=50.0,
+                    help="Snap distance (m) for pour points to nearest high-accum stream")
+    ap.add_argument("--min-mouth-cells", type=int, default=2000,
+                    help="Minimum upstream cells for a coastal mouth (default 2000 = 0.05 km2)")
+    ap.add_argument("--min-dam-acc-cells", type=int, default=400,
+                    help="Minimum interior-acc for a dam to be treated as a real on-stream outlet "
+                         "(default 400 = 0.01 km2; ponds below this are dropped)")
+    args = ap.parse_args()
+
+    OUT.mkdir(parents=True, exist_ok=True)
+    WORK.mkdir(parents=True, exist_ok=True)
+
+    wbt = whitebox.WhiteboxTools()
+    wbt.set_working_dir(str(WORK))
+    wbt.set_verbose_mode(False)
+
+    dem_in = str(DEM)
+    breached = str(WORK / "dem_breached.tif")
+    d8 = str(WORK / "d8_pointer.tif")
+    acc = str(WORK / "d8_acc.tif")
+    streams = str(WORK / "streams.tif")
+    pp_shp = str(WORK / "pour_points.shp")
+    pp_snapped_shp = str(WORK / "pour_points_snapped.shp")
+    catch_tif = str(WORK / "watersheds.tif")
+
+    print("[1/8] Breaching depressions (least-cost)...")
+    wbt_tool(wbt, "breach_depressions_least_cost",
+             dem=dem_in, output=breached, dist=50, fill=True)
+
+    print("[2/8] D8 pointer...")
+    wbt_tool(wbt, "d8_pointer", dem=breached, output=d8)
+
+    print("[3/8] D8 flow accumulation (cells)...")
+    wbt_tool(wbt, "d8_flow_accumulation", i=breached, output=acc, out_type="cells")
+
+    print(f"[4/8] Extracting streams (acc > {args.stream_threshold} cells = "
+          f"{args.stream_threshold * 25 / 1e6:.3f} km^2)...")
+    wbt_tool(wbt, "extract_streams",
+             flow_accum=acc, output=streams, threshold=args.stream_threshold)
+
+    print("[5/8] Locating pour points (stream mouths + dams)...")
+    mouth_pts = build_coast_pour_points(
+        Path(streams), Path(dem_in), Path(acc),
+        min_mouth_cells=args.min_mouth_cells,
+    )
+    print(f"       stream mouths at coast (clustered, >= "
+          f"{args.min_mouth_cells * 25 / 1e6:.3f} km^2 upstream): {len(mouth_pts)}")
+
+    dam_gdf = gpd.read_file(OUT / "dams_reservoirs.geojson")
+    dam_pts, kept_idx = dam_outlet_points(dam_gdf, Path(acc),
+                                           min_dam_acc_cells=args.min_dam_acc_cells)
+    print(f"       ponds used as pour points (max-acc >= {args.min_dam_acc_cells} cells): {len(dam_pts)}")
+    print(f"       ponds NOT used as pour points: {len(dam_gdf) - len(dam_pts)}")
+    print("       enriching ALL ponds with contributing-area + upstream landuse...")
+    ponds = enrich_off_stream_ponds(dam_gdf.copy(), Path(acc), Path(d8), wbt, WORK)
+    ponds["pour_point_used"] = False
+    ponds.loc[ponds.index.isin(kept_idx), "pour_point_used"] = True
+    ponds["stream_pixels_inside"] = count_stream_pixels_inside(ponds, Path(streams))
+    ponds["area_ha"] = ponds.geometry.area / 10000.0
+    # Classification — heuristic, refine with named-dam list where available:
+    #   major_dam        : reservoir >= 2 ha AND contributing area >= 0.5 km2
+    #                      (real on-stream dams: Maezato, Nagura, Todoroki, Sokobaru, ...)
+    #   sediment_basin   : reservoir 0.1-2 ha AND ag_fraction >= 0.5 upstream
+    #                      OR contributing area 0.05-0.5 km2 regardless of size
+    #                      (on-farm 沈砂池 trapping field runoff before the coast)
+    #   perched_pond     : everything else (small rain-fed ponds, beside-river artefacts)
+    major = (ponds["area_ha"] >= 2.0) & (ponds["contributing_area_km2"] >= 0.5)
+    sed = (~major) & (
+        ((ponds["area_ha"] >= 0.1) & (ponds["ag_fraction"] >= 0.5)) |
+        (ponds["contributing_area_km2"].between(0.05, 0.5))
+    )
+    cat = np.where(major, "major_dam",
+           np.where(sed, "sediment_basin", "perched_pond"))
+    ponds["class"] = cat
+    ponds["likely_sediment_basin"] = np.isin(
+        ponds["class"].values, ["sediment_basin", "major_dam"],
+    )
+    print("       class counts:")
+    for k, v in ponds["class"].value_counts().items():
+        print(f"         {k}: {v}")
+    ponds.to_file(OUT / "ponds.geojson", driver="GeoJSON")
+    ponds[ponds["pour_point_used"]].to_file(OUT / "dams_on_stream.geojson", driver="GeoJSON")
+    off = ponds[~ponds["pour_point_used"]]
+    if len(off):
+        off.to_file(OUT / "ponds_off_stream.geojson", driver="GeoJSON")
+
+    all_pts = np.vstack([mouth_pts, dam_pts]) if len(dam_pts) else mouth_pts
+    src = ["mouth"] * len(mouth_pts) + ["dam"] * len(dam_pts)
+    pp_gdf = gpd.GeoDataFrame(
+        {"pp_id": np.arange(1, len(all_pts) + 1, dtype=np.int32), "src": src,
+         "geometry": [Point(xy) for xy in all_pts]},
+        crs="EPSG:32651",
+    )
+    pp_gdf.to_file(pp_shp, driver="ESRI Shapefile")
+
+    print(f"[6/8] Snapping pour points (within {args.snap_dist} m)...")
+    wbt_tool(wbt, "jenson_snap_pour_points",
+             pour_pts=pp_shp, streams=streams, output=pp_snapped_shp,
+             snap_dist=args.snap_dist)
+
+    print("[7/9] Running Watershed...")
+    wbt_tool(wbt, "watershed",
+             d8_pntr=d8, pour_pts=pp_snapped_shp, output=catch_tif)
+
+    print("[8/9] Filling hillslope-direct gaps with connected-component labeling...")
+    filled_tif = str(WORK / "watersheds_filled.tif")
+    n_gaps, new_ids = fill_hillslope_gaps(Path(catch_tif), Path(dem_in), Path(filled_tif))
+    print(f"       hillslope-direct basins added: {n_gaps}")
+
+    print("[9/9] Vectorizing outputs...")
+    n_streams = vectorize_streams(Path(streams), Path(d8), OUT / "streams.geojson")
+    n_basins = polygonize_catchments(Path(filled_tif), OUT / "catchments.geojson")
+    pp_gdf.to_file(OUT / "outlets.geojson", driver="GeoJSON")
+    # Tag basin kind in catchments.geojson
+    cat = gpd.read_file(OUT / "catchments.geojson")
+    cat["kind"] = cat["basin_id"].apply(lambda i: "hillslope_direct" if i in new_ids else "stream")
+    cat.to_file(OUT / "catchments.geojson", driver="GeoJSON")
+
+    print()
+    print(f"Done. {n_streams} stream segments, {n_basins} sub-basins "
+          f"({n_basins - n_gaps} stream-fed + {n_gaps} hillslope-direct).")
+    print(f"Outputs in: {OUT}")
+    print("  streams.geojson         — stream network (lines)")
+    print("  catchments.geojson      — sub-basins (polygons, attr: basin_id, area_km2, kind)")
+    print("  outlets.geojson         — pour points (points, attr: pp_id, src)")
+    print("  dams_on_stream.geojson  — on-stream reservoirs (used as pour points)")
+    print("  ponds_off_stream.geojson — off-stream farm ponds (modeled at HRU level in SWAT+)")
+
+
+if __name__ == "__main__":
+    main()

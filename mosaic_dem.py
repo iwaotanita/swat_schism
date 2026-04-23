@@ -64,7 +64,7 @@ def mosaic_and_warp(input_dir, output_tif):
 
 
 if __name__ == "__main__":
-    TIF_DIR = "/mnt/c/Users/iwaot/Documents/pesticide/kakenhi_2025_Kodama_sensei/model/swat_plus/data/dem/new_5m_tif_v2"
+    TIF_DIR = "/mnt/c/Users/iwaot/Documents/pesticide/kakenhi_2025_Kodama_sensei/model/swat_plus/data/dem/new_5m_tif_v3"
     FINAL_TIF = "/mnt/c/Users/iwaot/Documents/pesticide/kakenhi_2025_Kodama_sensei/model/swat_plus/data/dem/ishigaki_5m_utm51n.tif"
 
     mosaic_and_warp(TIF_DIR, FINAL_TIF)

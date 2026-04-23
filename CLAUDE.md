@@ -38,12 +38,19 @@ Key dependencies (not in a requirements.txt — install manually):
 
 ```
 [1] DEM Processing
-    convert_dem_xml_to_tif.py / convert_dem_v2.py  →  mosaic_dem.py
-    Parses Japanese JPGIS XML format → GeoTIFF → mosaic + reproject to UTM Zone 51N (EPSG:32651)
+    convert_dem_v3.py  →  mosaic_dem.py
+    Parses Japanese JPGIS XML → GeoTIFF → mosaic + reproject to UTM 51N (EPSG:32651)
+    v3 fixes a v2 bug: <gml:startPoint> was ignored, shifting coastal panels
+    by up to 285 m. Always use v3; v2 output is wrong.
 
 [2] Watershed Delineation
-    delineate_watersheds.py          — D8 flow direction, 3 major rivers (Miyara, Todoroki, Nagura)
-    full_island_drainage_analysis.py — Complete sub-basin delineation (~200 outlets), direct runoff zones
+    watersheds_wbt.py  →  preview_watersheds.py
+    WhiteboxTools D8 pipeline: breach → flow acc → extract streams (acc>400)
+    → stream-mouth clustering + pond pour points → Watershed → hillslope-gap
+    fill. Outputs catchments / streams / outlets / ponds GeoJSON + preview PNG
+    into swat_plus/data/watersheds/.
+    delineate_watersheds.py + full_island_drainage_analysis.py are earlier
+    pysheds attempts, kept for reference only — their output is wrong.
 
 [3] Crop Classification (Sentinel-2 via Planetary Computer STAC API)
     ishigaki_crop_classifier_cli.py      — STAC-based CLI classifier
