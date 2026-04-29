@@ -307,14 +307,15 @@ def polygonize_catchments(catch_tif: Path, out_geojson: Path) -> int:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--stream-threshold", type=int, default=4000,
-                    help="Min flow-accumulation cells to define a stream (default 4000 = 0.10 km2 at 5 m). "
-                         "Targets perennial + rainy-season intermittent channels (~2 km/km² density on Ishigaki). "
-                         "Use 10000 (0.25 km2) for perennial-only; lower than 4000 captures every storm-only gully.")
+    ap.add_argument("--stream-threshold", type=int, default=10000,
+                    help="Min flow-accumulation cells to define a stream (default 10000 = 0.25 km2 at 5 m). "
+                         "Targets perennial + main intermittent channels (~1 km/km² density on Ishigaki). "
+                         "Lower thresholds (e.g. 4000 = 0.10 km2) capture rainy-season intermittents but "
+                         "produce visually busy networks; SWAT+ HRU-level routing handles ephemeral channels.")
     ap.add_argument("--snap-dist", type=float, default=50.0,
                     help="Snap distance (m) for pour points to nearest high-accum stream")
-    ap.add_argument("--min-mouth-cells", type=int, default=4000,
-                    help="Minimum upstream cells for a coastal mouth (default 4000 = 0.10 km2). "
+    ap.add_argument("--min-mouth-cells", type=int, default=10000,
+                    help="Minimum upstream cells for a coastal mouth (default 10000 = 0.25 km2). "
                          "Should match stream-threshold so mouths align with the modeled stream network.")
     ap.add_argument("--min-dam-acc-cells", type=int, default=400,
                     help="Minimum interior-acc for a dam to be treated as a real on-stream outlet "
