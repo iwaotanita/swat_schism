@@ -43,15 +43,21 @@ def main() -> None:
     # True island outline (from land-use footprint)
     island.plot(ax=ax, facecolor="none", edgecolor="black", linewidth=1.0, zorder=1)
 
-    # Catchments: stream-fed = random pastel fill; hillslope_direct = light gray
+    # Catchments by outlet_type (drives SCHISM coupling treatment):
+    #   stream       : random pastel — drains via stream mouth (point source)
+    #   coast_direct : light gray   — drains as sheet flow to coast (line source)
+    #   interior_gap : light red    — endorheic, no outlet (review for karst sinks)
     rng = np.random.default_rng(42)
-    stream_fed = catchments[catchments["kind"] == "stream"]
-    hill = catchments[catchments["kind"] == "hillslope_direct"]
+    stream_fed = catchments[catchments["outlet_type"] == "stream"]
+    coast = catchments[catchments["outlet_type"] == "coast_direct"]
+    interior = catchments[catchments["outlet_type"] == "interior_gap"]
     colors = rng.random((len(stream_fed), 3)) * 0.4 + 0.5
     stream_fed.plot(ax=ax, color=colors, alpha=0.40, edgecolor="black", linewidth=0.25)
-    if len(hill):
-        hill.plot(ax=ax, color="#dddddd", alpha=0.45, edgecolor="#555555", linewidth=0.2,
-                  label=f"hillslope_direct (n={len(hill)})")
+    if len(coast):
+        coast.plot(ax=ax, color="#dddddd", alpha=0.45, edgecolor="#555555", linewidth=0.2)
+    if len(interior):
+        interior.plot(ax=ax, color="#f4c2c2", alpha=0.65, edgecolor="#a02020",
+                      linewidth=0.6)
 
     # Streams in blue
     streams.plot(ax=ax, color="#1f4dbf", linewidth=0.4)
@@ -105,11 +111,14 @@ def main() -> None:
     gap_km2 = gaps.area_m2.sum() / 1e6 if len(gaps) else 0.0
     n_res = (ponds["class"] == "reservoir").sum()
     n_pond = (ponds["class"] == "pond").sum()
+    n_stream_b = (catchments["outlet_type"] == "stream").sum()
+    n_coast_b = (catchments["outlet_type"] == "coast_direct").sum()
+    n_interior = (catchments["outlet_type"] == "interior_gap").sum()
     ax.set_title(
         f"Ishigaki watershed delineation (WBT)\n"
         f"island {island_km2:.1f} km² · covered {covered_km2:.1f} km² · DEM gaps {gap_km2:.1f} km²\n"
-        f"{len(catchments)} sub-basins ({len(catchments[catchments['kind']=='stream'])} stream-fed + "
-        f"{len(catchments[catchments['kind']=='hillslope_direct'])} hillslope-direct), "
+        f"{len(catchments)} sub-basins: {n_stream_b} stream-fed (point source) + "
+        f"{n_coast_b} coast_direct (line source) + {n_interior} interior_gap, "
         f"{len(streams)} stream segments\n"
         f"{n_res} KSJ reservoirs + {n_pond} agricultural ponds, {len(m)} coastal mouths",
         fontsize=10,
@@ -127,8 +136,12 @@ def main() -> None:
         Line2D([0], [0], marker="x", color="red", linestyle="",
                markersize=4, label=f"Stream mouths (n={len(m)})"),
         Line2D([0], [0], color="#1f4dbf", linewidth=1.0, label="Streams"),
-        Patch(facecolor="#dddddd", edgecolor="#555555", label="Hillslope-direct basin"),
+        Patch(facecolor="#dddddd", edgecolor="#555555",
+              label=f"Coast-direct basin (n={n_coast_b}, line source)"),
     ]
+    if n_interior:
+        legend_handles.append(Patch(facecolor="#f4c2c2", edgecolor="#a02020",
+                                     label=f"Interior-gap basin (n={n_interior}, review)"))
     if len(gaps):
         legend_handles.append(Patch(facecolor="none", edgecolor="#cc2222", hatch="///",
                                      label=f"DEM gap ({gaps.area_m2.sum()/1e6:.1f} km²)"))

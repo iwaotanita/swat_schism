@@ -286,6 +286,158 @@ def vectorize_streams(stream_tif: Path, pointer_tif: Path, out_geojson: Path) ->
     return len(gdf)
 
 
+def _largest_shared_boundary_neighbor(target_geom, candidates: gpd.GeoDataFrame,
+                                       sindex, exclude_id: int,
+                                       id_col: str = "basin_id") -> int | None:
+    """Return id of the candidate that shares the longest boundary with target_geom,
+    or None if no neighbour touches. Caller passes the column name carrying the id.
+    """
+    best_id, best_len = None, 0.0
+    for ci in sindex.intersection(target_geom.bounds):
+        cand = candidates.iloc[ci]
+        cand_id = int(cand[id_col])
+        if cand_id == exclude_id:
+            continue
+        shared = target_geom.boundary.intersection(cand.geometry.boundary)
+        if shared.is_empty:
+            continue
+        if shared.length > best_len:
+            best_len, best_id = shared.length, cand_id
+    return best_id
+
+
+def _resolve_transitive(moves: dict[int, int]) -> dict[int, int]:
+    """Collapse chains A->B->C into A->C."""
+    out = {}
+    for src in moves:
+        seen = {src}
+        tgt = moves[src]
+        while tgt in moves and tgt not in seen:
+            seen.add(tgt)
+            tgt = moves[tgt]
+        out[src] = tgt
+    return out
+
+
+def refine_basins(cat: gpd.GeoDataFrame, coast_line, *,
+                  min_area_ha: float = 5.0,
+                  coast_tol_m: float = 10.0) -> gpd.GeoDataFrame:
+    """Post-process catchments for SWAT+ ingestion.
+
+    Step 1 — sliver merge: iteratively dissolve any sub-basin smaller than
+    min_area_ha into the neighbour with the longest shared boundary. Most
+    of our hillslope_direct basins are pixel-scale labelling artefacts.
+
+    Step 2 — outlet typing:
+        'stream'       : kind=='stream' → drains via stream mouth (SCHISM point source)
+        'coast_direct' : kind=='hillslope_direct' AND boundary touches the coast
+                         → drains as sheet flow (SCHISM line source)
+        'interior_gap' : kind=='hillslope_direct' AND no coast contact
+                         → numerical artefact or karst sink; absorbed into
+                           the largest stream-fed neighbour for SWAT+ ingest.
+
+    Returns a GeoDataFrame with: basin_id, area_km2, kind, outlet_type, geometry.
+    """
+    # Strip down to a minimal frame keyed by `gid` (group id) so we never end
+    # up with duplicate column names after rename/dissolve.
+    work = gpd.GeoDataFrame({
+        "gid": cat["basin_id"].astype(int).values,
+        "src_kind": cat["kind"].values,
+        "src_area": cat.geometry.area.values,
+        "geometry": cat.geometry.values,
+    }, crs=cat.crs)
+
+    min_area = min_area_ha * 10000.0
+
+    # --- Step 1: sliver merge (iterate until no progress) ---
+    while True:
+        merged = work.dissolve(by="gid", as_index=False)
+        merged["m_area"] = merged.geometry.area
+        small = merged[merged["m_area"] < min_area]
+        if len(small) == 0:
+            break
+        sindex = merged.sindex
+        moves: dict[int, int] = {}
+        for _, srow in small.iterrows():
+            sid = int(srow["gid"])
+            tgt = _largest_shared_boundary_neighbor(srow.geometry, merged, sindex,
+                                                    sid, id_col="gid")
+            if tgt is not None:
+                moves[sid] = tgt
+        if not moves:
+            break  # orphans — handled below
+        moves = _resolve_transitive(moves)
+        work["gid"] = work["gid"].map(lambda x: moves.get(x, x))
+
+    # Step 1b — drop orphan slivers (still < min_area after touching-merge pass).
+    # They are pixel-scale labelling artefacts along the DEM edge with no shared
+    # boundary to any larger basin. Total area is typically <0.1 % of the island.
+    merged = work.dissolve(by="gid", as_index=False)
+    merged["m_area"] = merged.geometry.area
+    orphans = merged[merged["m_area"] < min_area]["gid"].tolist()
+    if orphans:
+        dropped_area = work.loc[work["gid"].isin(orphans)].geometry.area.sum() / 1e6
+        print(f"       dropped {len(orphans)} orphan slivers (total {dropped_area:.3f} km², "
+              f"no shared-boundary neighbour for merge)")
+        work = work[~work["gid"].isin(orphans)].copy()
+
+    # Pick each merged basin's kind from its largest original piece.
+    final_kind = (
+        work.groupby("gid", group_keys=False)
+            .apply(lambda g: g.loc[g["src_area"].idxmax(), "src_kind"],
+                   include_groups=False)
+            .to_dict()
+    )
+    out = work.dissolve(by="gid", as_index=False)
+    out = out.rename(columns={"gid": "basin_id"})
+    out["kind"] = out["basin_id"].map(final_kind)
+    out["area_km2"] = out.geometry.area / 1e6
+    out = out[["basin_id", "kind", "area_km2", "geometry"]].copy()
+
+    # --- Step 2a: outlet typing (pre-absorb) ---
+    coast_buf = coast_line.buffer(coast_tol_m)
+
+    def _outlet_type(row):
+        if row["kind"] == "stream":
+            return "stream"
+        return "coast_direct" if row.geometry.boundary.intersects(coast_buf) else "interior_gap"
+
+    out["outlet_type"] = out.apply(_outlet_type, axis=1)
+
+    # --- Step 2b: absorb interior_gap basins into largest stream-fed neighbour ---
+    interior = out[out["outlet_type"] == "interior_gap"]
+    if len(interior):
+        absorb_moves: dict[int, int] = {}
+        stream_fed = out[out["outlet_type"] == "stream"].reset_index(drop=True)
+        if len(stream_fed):
+            sindex = stream_fed.sindex
+            for _, irow in interior.iterrows():
+                tgt = _largest_shared_boundary_neighbor(
+                    irow.geometry, stream_fed, sindex,
+                    int(irow["basin_id"]), id_col="basin_id")
+                if tgt is not None:
+                    absorb_moves[int(irow["basin_id"])] = tgt
+        if absorb_moves:
+            absorb_moves = _resolve_transitive(absorb_moves)
+            out["basin_id"] = out["basin_id"].map(lambda x: absorb_moves.get(int(x), int(x)))
+            # Recompute kind / outlet_type from largest piece
+            out["_a"] = out.geometry.area
+            kind_map = (out.groupby("basin_id", group_keys=False)
+                         .apply(lambda g: g.loc[g["_a"].idxmax(), "kind"],
+                                include_groups=False)
+                         .to_dict())
+            otype_map = (out.groupby("basin_id", group_keys=False)
+                          .apply(lambda g: g.loc[g["_a"].idxmax(), "outlet_type"],
+                                 include_groups=False)
+                          .to_dict())
+            out = out.drop(columns=["_a"]).dissolve(by="basin_id", as_index=False)
+            out["kind"] = out["basin_id"].map(kind_map)
+            out["outlet_type"] = out["basin_id"].map(otype_map)
+            out["area_km2"] = out.geometry.area / 1e6
+
+    return out[["basin_id", "kind", "outlet_type", "area_km2", "geometry"]]
+
+
 def polygonize_catchments(catch_tif: Path, out_geojson: Path) -> int:
     with rasterio.open(catch_tif) as r:
         arr = r.read(1)
@@ -320,6 +472,10 @@ def main() -> None:
     ap.add_argument("--min-dam-acc-cells", type=int, default=400,
                     help="Minimum interior-acc for a dam to be treated as a real on-stream outlet "
                          "(default 400 = 0.01 km2; ponds below this are dropped)")
+    ap.add_argument("--min-basin-area-ha", type=float, default=5.0,
+                    help="Sub-basins below this area are merged into the longest-shared-boundary "
+                         "neighbour (default 5.0 ha). Most hillslope_direct entries are pixel-scale "
+                         "labelling artefacts that QSWAT+ would drop anyway.")
     args = ap.parse_args()
 
     OUT.mkdir(parents=True, exist_ok=True)
@@ -432,19 +588,31 @@ def main() -> None:
 
     print("[9/9] Vectorizing outputs...")
     n_streams = vectorize_streams(Path(streams), Path(d8), OUT / "streams.geojson")
-    n_basins = polygonize_catchments(Path(filled_tif), OUT / "catchments.geojson")
+    polygonize_catchments(Path(filled_tif), OUT / "catchments.geojson")
     pp_gdf.to_file(OUT / "outlets.geojson", driver="GeoJSON")
-    # Tag basin kind in catchments.geojson
+    # Tag raw basin kind, then refine: merge slivers + tag outlet_type for SCHISM coupling.
     cat = gpd.read_file(OUT / "catchments.geojson")
     cat["kind"] = cat["basin_id"].apply(lambda i: "hillslope_direct" if i in new_ids else "stream")
+    raw_n = len(cat)
+    raw_hill = (cat["kind"] == "hillslope_direct").sum()
+    print(f"       raw basins: {raw_n} ({raw_n - raw_hill} stream-fed + {raw_hill} hillslope-direct)")
+    print(f"       refining: merging slivers <{args.min_basin_area_ha} ha + tagging outlet_type...")
+    island = gpd.read_file(OUT / "island_outline.geojson")
+    coast = island.geometry.iloc[0].boundary
+    cat = refine_basins(cat, coast, min_area_ha=args.min_basin_area_ha)
     cat.to_file(OUT / "catchments.geojson", driver="GeoJSON")
+    n_basins = len(cat)
+    n_stream_b = (cat["outlet_type"] == "stream").sum()
+    n_coast = (cat["outlet_type"] == "coast_direct").sum()
+    n_interior = (cat["outlet_type"] == "interior_gap").sum()
 
     print()
-    print(f"Done. {n_streams} stream segments, {n_basins} sub-basins "
-          f"({n_basins - n_gaps} stream-fed + {n_gaps} hillslope-direct).")
+    print(f"Done. {n_streams} stream segments, {n_basins} sub-basins after refinement")
+    print(f"       outlet_type: stream={n_stream_b}, coast_direct={n_coast}, interior_gap={n_interior}")
     print(f"Outputs in: {OUT}")
     print("  streams.geojson         — stream network (lines)")
-    print("  catchments.geojson      — sub-basins (polygons, attr: basin_id, area_km2, kind)")
+    print("  catchments.geojson      — sub-basins (polygons; attr: basin_id, kind, "
+          "outlet_type, area_km2)")
     print("  outlets.geojson         — pour points (points, attr: pp_id, src)")
     print("  dams_on_stream.geojson  — on-stream reservoirs (used as pour points)")
     print("  ponds_off_stream.geojson — off-stream farm ponds (modeled at HRU level in SWAT+)")
