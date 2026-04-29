@@ -413,3 +413,5 @@ This spatialised pulsed-exposure risk assessment is the scientific novelty of th
 - `study_design/protocols/09_field_drone_habitat.md` (reference; Mavic 3M unaffordable)
 - `study_design/protocols/09.1_field_drone_habitat_minipro.md` (budget variant: Mini 3 Pro + Dronelink + WebODM)
 - `study_design/protocols/10_lab_GUTS_pulse_exposure.md`
+- `study_design/protocols/11_field_pond_sediment.md`
+- `study_design/protocols/12_field_groundwater_karst.md` (karst springs + wells + SGD on Shimajiri Maji / Ryukyu Limestone — answers whether underground pesticide flux to reef is non-negligible)

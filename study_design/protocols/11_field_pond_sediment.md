@@ -17,7 +17,7 @@ Ishigaki has dozens of small farm ponds sited specifically to intercept 赤土 (
 
 None of these processes is captured by a stream-only grab-sample programme. The ponds therefore constitute both an **SWAT+ parameterisation gap** and a **monitoring blind spot**.
 
-The CLI watershed pipeline (`watersheds_wbt.py`) produces `ponds.geojson` with per-pond `contributing_area_km2`, `ag_fraction`, and a 3-class label (`major_dam` / `sediment_basin` / `perched_pond`). The sampling target set for this protocol is the **`sediment_basin` class plus the `major_dam` class where downstream of agricultural land is present**.
+The CLI watershed pipeline (`watersheds_wbt.py`) produces `ponds.geojson` with per-pond `contributing_area_km2`, `ag_fraction`, `area_ha`, and a 2-class label (`reservoir` for KSJ-registered on-stream impoundments / `pond` for off-stream agricultural sediment basins). The sampling target set for this protocol is the **`pond` class (intercepts agricultural HRU runoff) plus selected `reservoir` polygons whose immediate sub-basin drains agricultural land** (e.g., Maezato, Nagura).
 
 # Targets
 
@@ -26,18 +26,18 @@ All 11 targets (2,4-D, bromacil, diuron, metribuzin; DDVP, diazinon, DMTP/methid
 
 ## Sites — 5 ponds, selected from `ponds.geojson`
 Selection criteria applied in order:
-1. `class = sediment_basin` with `ag_fraction ≥ 0.60` — first 3 by `contributing_area_km2` descending.
-2. `class = major_dam` whose downstream sub-basin drains > 50 % agricultural land — up to 2 additional ponds (real reservoirs like Maezato / Nagura that still receive field pesticide input).
-3. If site 1 criteria yield < 3 ponds, relax `ag_fraction` to ≥ 0.40.
+1. `class = pond` (off-stream, ag-fraction filter already applied during classification) — first 3 by `contributing_area_km2` descending.
+2. `class = reservoir` whose immediate / first downstream sub-basin drains > 50 % agricultural land — up to 2 additional sites (Maezato, Nagura — receive field pesticide input despite city-supply role).
+3. If criterion 1 yields fewer than 3 ponds at the current stream-threshold setting (intermittent-stream classification can shrink the off-stream pond count), augment from the `dams_reservoirs.geojson` raw set with manual ag-fraction QC.
 
 Candidate shortlist (re-confirm from `ponds.geojson` at trip planning):
 | Priority | Nominal name | Rationale |
 |---|---|---|
-| S1 | largest sediment_basin #1 (Miyara block) | highest pesticide-delivery drainage |
-| S2 | largest sediment_basin #2 (Nagura block) | mixed mango + sugarcane |
-| S3 | largest sediment_basin #3 (Todoroki block) | pineapple-dominant slope |
-| S4 | Maezato dam (or equivalent on-stream reservoir) | long residence, reference for reductive metabolites |
-| S5 | one perched_pond in sugarcane block | direct-drift reference (no runoff pathway) |
+| S1 | largest off-stream `pond` #1 (Miyara block) | highest pesticide-delivery drainage |
+| S2 | largest off-stream `pond` #2 (Nagura block) | mixed mango + sugarcane |
+| S3 | largest off-stream `pond` #3 (Todoroki block) | pineapple-dominant slope |
+| S4 | Maezato Dam (KSJ `reservoir`, on-stream) | long residence, reference for reductive metabolites |
+| S5 | small isolated pond in sugarcane block (manual pick) | direct-drift reference, no runoff pathway |
 
 # Materials
 - Gravity corer (Wildco / Rigo; 6 cm ID acrylic liner) or Ekman grab for shallow ponds < 1 m depth. Pre-cleaned with acetone + hexane.
