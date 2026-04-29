@@ -62,31 +62,40 @@ def main() -> None:
                   linewidth=0.4, alpha=0.8,
                   label=f"DEM gaps (n={len(gaps)}, {gaps.area_m2.sum()/1e6:.1f} km²)")
 
-    # Ponds by class (circles drawn larger than polygon so small ponds are visible)
-    pond_style = {
-        "major_dam":      dict(color="#0080ff", marker="o", size=140, edge="#003366"),
-        "sediment_basin": dict(color="#ffa500", marker="s", size=80, edge="#803400"),
-        "perched_pond":   dict(color="#c0c0ff", marker="^", size=50, edge="#333366"),
-    }
-    for cls, sty in pond_style.items():
-        sub = ponds[ponds["class"] == cls]
-        if len(sub):
-            c = sub.geometry.centroid
-            ax.scatter(c.x, c.y, s=sty["size"], c=sty["color"], marker=sty["marker"],
-                       edgecolors=sty["edge"], linewidths=0.6, alpha=0.95,
-                       label=f"{cls} (n={len(sub)})")
-            # Also draw actual polygon
-            sub.plot(ax=ax, facecolor=sty["color"], edgecolor=sty["edge"],
-                     linewidth=0.4, alpha=0.6)
+    # Ponds by class — draw actual polygons at scale, with a small pinpoint marker for
+    # very small features that would otherwise be invisible at this map scale.
+    # Reservoirs: polygon only (the romaji label below identifies them; no marker needed).
+    res = ponds[ponds["class"] == "reservoir"]
+    if len(res):
+        res.plot(ax=ax, facecolor="#0050b0", edgecolor="#001f4d",
+                 linewidth=1.0, alpha=0.95)
+    # Ponds: small marker + polygon (most are <1 ha, hard to see at island scale).
+    pnd = ponds[ponds["class"] == "pond"]
+    if len(pnd):
+        pnd.plot(ax=ax, facecolor="#ff8c00", edgecolor="#5a2d00",
+                 linewidth=0.8, alpha=0.95)
+        c = pnd.geometry.centroid
+        ax.scatter(c.x, c.y, s=20, facecolors="#ff8c00", edgecolors="#5a2d00",
+                   linewidths=0.5, alpha=0.9)
 
-    # Outlets: mouths = red X, dams = yellow star
+    # Reservoir name labels (KSJ-registered dams only) — romaji to avoid CJK font dependency
+    ksj_romaji = {
+        "底原": "Sokobaru", "名蔵": "Nagura", "真栄里": "Maezato",
+        "大浦": "Oura", "石垣": "Ishigaki",
+    }
+    for _, r in ponds[ponds["class"] == "reservoir"].iterrows():
+        if r.get("dam_name"):
+            c = r.geometry.centroid
+            label = ksj_romaji.get(r.dam_name, r.dam_name)
+            ax.annotate(f"{label} Dam", (c.x, c.y),
+                        xytext=(6, 6), textcoords="offset points",
+                        fontsize=7, color="#001f4d", weight="bold",
+                        bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.7))
+
+    # Outlets: stream mouths only (reservoir pour points are obvious from the polygon)
     m = outlets[outlets["src"] == "mouth"]
-    d = outlets[outlets["src"] == "dam"]
-    ax.scatter(m.geometry.x, m.geometry.y, s=8, c="red", marker="x", linewidths=0.5,
+    ax.scatter(m.geometry.x, m.geometry.y, s=4, c="red", marker="x", linewidths=0.4,
                label=f"Stream mouths (n={len(m)})")
-    ax.scatter(d.geometry.x, d.geometry.y, s=30, c="yellow", marker="*",
-               edgecolors="black", linewidths=0.4,
-               label=f"Pond pour points (n={len(d)})")
 
     ax.set_xlim(left, right)
     ax.set_ylim(bottom, top)
@@ -94,16 +103,36 @@ def main() -> None:
     covered_km2 = catchments.geometry.area.sum() / 1e6
     island_km2 = island.geometry.area.sum() / 1e6
     gap_km2 = gaps.area_m2.sum() / 1e6 if len(gaps) else 0.0
+    n_res = (ponds["class"] == "reservoir").sum()
+    n_pond = (ponds["class"] == "pond").sum()
     ax.set_title(
         f"Ishigaki watershed delineation (WBT)\n"
         f"island {island_km2:.1f} km² · covered {covered_km2:.1f} km² · DEM gaps {gap_km2:.1f} km²\n"
         f"{len(catchments)} sub-basins ({len(catchments[catchments['kind']=='stream'])} stream-fed + "
         f"{len(catchments[catchments['kind']=='hillslope_direct'])} hillslope-direct), "
-        f"{len(streams)} stream segments, {len(outlets)} pour points "
-        f"({len(m)} coastal mouths + {len(d)} dam outlets)",
+        f"{len(streams)} stream segments\n"
+        f"{n_res} KSJ reservoirs + {n_pond} agricultural ponds, {len(m)} coastal mouths",
         fontsize=10,
     )
-    ax.legend(loc="lower left", fontsize=9, framealpha=0.9)
+    # Build a clean legend with proxy artists (matplotlib can't legend PatchCollections)
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import Patch
+    legend_handles = [
+        Line2D([0], [0], marker="o", color="w", markerfacecolor="#0050b0",
+               markeredgecolor="#001f4d", markersize=8,
+               label=f"KSJ reservoir (n={n_res})"),
+        Line2D([0], [0], marker="o", color="w", markerfacecolor="#ff8c00",
+               markeredgecolor="#5a2d00", markersize=5,
+               label=f"Agricultural pond (n={n_pond})"),
+        Line2D([0], [0], marker="x", color="red", linestyle="",
+               markersize=4, label=f"Stream mouths (n={len(m)})"),
+        Line2D([0], [0], color="#1f4dbf", linewidth=1.0, label="Streams"),
+        Patch(facecolor="#dddddd", edgecolor="#555555", label="Hillslope-direct basin"),
+    ]
+    if len(gaps):
+        legend_handles.append(Patch(facecolor="none", edgecolor="#cc2222", hatch="///",
+                                     label=f"DEM gap ({gaps.area_m2.sum()/1e6:.1f} km²)"))
+    ax.legend(handles=legend_handles, loc="lower left", fontsize=9, framealpha=0.9)
     ax.set_xlabel("Easting (m, UTM 51N)")
     ax.set_ylabel("Northing (m, UTM 51N)")
 

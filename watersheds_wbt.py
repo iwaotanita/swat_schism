@@ -22,6 +22,7 @@ from pathlib import Path
 
 import geopandas as gpd
 import numpy as np
+import pandas as pd
 import rasterio
 import whitebox
 from rasterio.features import shapes as rio_shapes
@@ -306,12 +307,15 @@ def polygonize_catchments(catch_tif: Path, out_geojson: Path) -> int:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--stream-threshold", type=int, default=400,
-                    help="Min flow-accumulation cells to define a stream (default 400 = 0.01 km2 at 5 m)")
+    ap.add_argument("--stream-threshold", type=int, default=10000,
+                    help="Min flow-accumulation cells to define a stream (default 10000 = 0.25 km2 at 5 m). "
+                         "Targets perennial + main intermittent channels (~1 km/km² density). "
+                         "Lower thresholds capture every storm-only gully.")
     ap.add_argument("--snap-dist", type=float, default=50.0,
                     help="Snap distance (m) for pour points to nearest high-accum stream")
-    ap.add_argument("--min-mouth-cells", type=int, default=2000,
-                    help="Minimum upstream cells for a coastal mouth (default 2000 = 0.05 km2)")
+    ap.add_argument("--min-mouth-cells", type=int, default=10000,
+                    help="Minimum upstream cells for a coastal mouth (default 10000 = 0.25 km2). "
+                         "Should match stream-threshold so mouths align with the modeled stream network.")
     ap.add_argument("--min-dam-acc-cells", type=int, default=400,
                     help="Minimum interior-acc for a dam to be treated as a real on-stream outlet "
                          "(default 400 = 0.01 km2; ponds below this are dropped)")
@@ -356,41 +360,49 @@ def main() -> None:
     print(f"       stream mouths at coast (clustered, >= "
           f"{args.min_mouth_cells * 25 / 1e6:.3f} km^2 upstream): {len(mouth_pts)}")
 
-    dam_gdf = gpd.read_file(OUT / "dams_reservoirs.geojson")
-    dam_pts, kept_idx = dam_outlet_points(dam_gdf, Path(acc),
-                                           min_dam_acc_cells=args.min_dam_acc_cells)
-    print(f"       ponds used as pour points (max-acc >= {args.min_dam_acc_cells} cells): {len(dam_pts)}")
-    print(f"       ponds NOT used as pour points: {len(dam_gdf) - len(dam_pts)}")
-    print("       enriching ALL ponds with contributing-area + upstream landuse...")
-    ponds = enrich_off_stream_ponds(dam_gdf.copy(), Path(acc), Path(d8), wbt, WORK)
-    ponds["pour_point_used"] = False
-    ponds.loc[ponds.index.isin(kept_idx), "pour_point_used"] = True
+    all_water = gpd.read_file(OUT / "dams_reservoirs.geojson")
+    # Pour points: ONLY the 5 KSJ-registered reservoirs split a sub-basin.
+    # Other water-body polygons (wide-river segments, small farm ponds) do not split
+    # the channel network — they're either part of the channel or HRU-level features.
+    ksj_only = all_water[all_water["dam_name"].notna()].copy()
+    dam_pts, kept_local = dam_outlet_points(ksj_only, Path(acc),
+                                             min_dam_acc_cells=args.min_dam_acc_cells)
+    kept_orig_idx = ksj_only.iloc[kept_local].index.tolist() if len(kept_local) else []
+    print(f"       KSJ-registered reservoirs used as pour points: {len(dam_pts)}/{len(ksj_only)}")
+    print("       enriching ALL water polygons with contributing-area + upstream landuse...")
+    ponds = enrich_off_stream_ponds(all_water.copy(), Path(acc), Path(d8), wbt, WORK)
+    ponds["pour_point_used"] = ponds.index.isin(kept_orig_idx)
     ponds["stream_pixels_inside"] = count_stream_pixels_inside(ponds, Path(streams))
     ponds["area_ha"] = ponds.geometry.area / 10000.0
-    # Classification — heuristic, refine with named-dam list where available:
-    #   major_dam        : reservoir >= 2 ha AND contributing area >= 0.5 km2
-    #                      (real on-stream dams: Maezato, Nagura, Todoroki, Sokobaru, ...)
-    #   sediment_basin   : reservoir 0.1-2 ha AND ag_fraction >= 0.5 upstream
-    #                      OR contributing area 0.05-0.5 km2 regardless of size
-    #                      (on-farm 沈砂池 trapping field runoff before the coast)
-    #   perched_pond     : everything else (small rain-fed ponds, beside-river artefacts)
-    major = (ponds["area_ha"] >= 2.0) & (ponds["contributing_area_km2"] >= 0.5)
-    sed = (~major) & (
-        ((ponds["area_ha"] >= 0.1) & (ponds["ag_fraction"] >= 0.5)) |
-        (ponds["contributing_area_km2"].between(0.05, 0.5))
-    )
-    cat = np.where(major, "major_dam",
-           np.where(sed, "sediment_basin", "perched_pond"))
+    # 2-class simulation-driven taxonomy (only what SWAT+ actually represents):
+    #   reservoir : KSJ W01-registered on-stream impoundment → SWAT+ `reservoir` object.
+    #               Splits the sub-basin and routes channel flow through its own water balance.
+    #               (5 dams on Ishigaki: 底原 / 名蔵 / 真栄里 / 大浦 / 石垣)
+    #   pond      : Off-stream small impoundment on agricultural HRU runoff path
+    #               (ag_fraction >= 0.30, NOT on a stream channel) → SWAT+ HRU `pond`.
+    #               Intercepts field runoff before it reaches the channel (e.g., 沈砂池).
+    # Polygons that match neither — wide river segments (stream goes through them) and
+    # tiny isolated rain-fed ponds with non-agricultural catchments — are dropped because
+    # they are not separate SWAT+ objects (the channel handles wide-river flow; isolated
+    # perched ponds don't intercept agricultural runoff materially).
+    has_ksj = ponds["dam_name"].notna()
+    # Strictly off-stream: no part of the modeled stream network passes through the polygon.
+    # (At stream_threshold = 0.25 km², the network is the perennial + main intermittent channels;
+    # ag-ditches with smaller drainage are NOT counted, so a pond on a small ditch is off-stream.)
+    on_stream = ponds["stream_pixels_inside"] > 0
+    is_ag_pond = (~has_ksj) & (~on_stream) & (ponds["ag_fraction"] >= 0.30)
+    cat = np.where(has_ksj, "reservoir",
+           np.where(is_ag_pond, "pond", "drop"))
     ponds["class"] = cat
-    ponds["likely_sediment_basin"] = np.isin(
-        ponds["class"].values, ["sediment_basin", "major_dam"],
-    )
+    n_dropped = (ponds["class"] == "drop").sum()
+    ponds = ponds[ponds["class"] != "drop"].copy()
+    print(f"       dropped (wide-river segments / non-ag perched ponds): {n_dropped}")
     print("       class counts:")
     for k, v in ponds["class"].value_counts().items():
         print(f"         {k}: {v}")
     ponds.to_file(OUT / "ponds.geojson", driver="GeoJSON")
-    ponds[ponds["pour_point_used"]].to_file(OUT / "dams_on_stream.geojson", driver="GeoJSON")
-    off = ponds[~ponds["pour_point_used"]]
+    ponds[ponds["class"] == "reservoir"].to_file(OUT / "dams_on_stream.geojson", driver="GeoJSON")
+    off = ponds[ponds["class"] == "pond"]
     if len(off):
         off.to_file(OUT / "ponds_off_stream.geojson", driver="GeoJSON")
 
