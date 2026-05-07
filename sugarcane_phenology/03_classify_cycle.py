@@ -44,16 +44,22 @@ import geopandas as gpd
 import pandas as pd
 
 # Sugarcane plausibility filter
-# vmax 0.45 instead of the typical 0.55 because parcel-mean NDVI on Ishigaki
-# is depressed by row spacing + bright Kunigami-Maaji soil background; will be
-# tightened once ground truth available.
+# Thresholds calibrated against H28 N=50 known-cane cluster (cell 124,539,
+# central Ishigaki, 2022–2024 S2 series): empirical q25 vmax = 0.40,
+# q10 amplitude = 0.20. Parcel-mean NDVI is depressed below typical Brazilian
+# / Indian cane (vmax ~0.7–0.8) by Kunigami-Maaji soil reflectance + narrow
+# row spacing on Ishigaki.
 MIN_CYCLE_DAYS = 240
-MIN_AMPLITUDE  = 0.25
-MIN_VMAX       = 0.45
+MIN_AMPLITUDE  = 0.20
+MIN_VMAX       = 0.40
 
-# Calendar windows
-HARU_MONTHS = {2, 3, 4}
-NATSU_MONTHS = {8, 9}
+# Calendar windows — calibrated from H28 N=50 Point A month distribution.
+# Ishigaki harvest is Dec–Feb (earlier than main-island Okinawa); ratoon /
+# spring-plant emergence runs Feb–Apr; NDVI green-up Point A lags emergence
+# by ~30 d → observed mass in Mar–Jul. NATSU planting (Aug–Oct) is rare in
+# the empirical sample (3/93 cycles) but kept for completeness.
+HARU_MONTHS = {3, 4, 5, 6, 7}
+NATSU_MONTHS = {8, 9, 10}
 
 # Plant-cane vs ratoon threshold
 TAU_BARE_THRESHOLD_DAYS = 35
@@ -65,10 +71,13 @@ def classify_cycles_for_parcel(cycles: list[dict]) -> list[dict]:
     prev_F = None  # Point F date of previous cycle (end of senescence)
     for c in cycles:
         rec = dict(c)
-        # Rule 0: sugarcane plausibility
+        # Rule 0: sugarcane plausibility — use vmax_obs (observed peak)
+        # rather than fit param vmax, which can saturate to 1.0 on partial /
+        # monotonic cycles where the asymptote is unconstrained.
+        vmax_check = c.get("vmax_obs", c["params"]["vmax"])
         if (c["cycle_length_days"] < MIN_CYCLE_DAYS
                 or c["amplitude"] < MIN_AMPLITUDE
-                or c["params"]["vmax"] < MIN_VMAX):
+                or vmax_check < MIN_VMAX):
             rec["cycle_type"] = "non-sugarcane"
             rec["tau_bare_days"] = None
             out.append(rec)
@@ -115,6 +124,7 @@ def flatten_cycles(parcel_records: list[dict]) -> pd.DataFrame:
                 "cycle_end":       c["cycle_end"],
                 "cycle_length_d":  c["cycle_length_days"],
                 "amplitude":       round(c["amplitude"], 4),
+                "vmax_obs":        round(c.get("vmax_obs", float("nan")), 4),
                 "vmax":            round(c["params"]["vmax"], 4),
                 "vmin_a":          round(c["params"]["vmin_a"], 4),
                 "vmin_b":          round(c["params"]["vmin_b"], 4),

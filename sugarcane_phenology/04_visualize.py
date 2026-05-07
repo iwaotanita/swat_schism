@@ -165,8 +165,8 @@ def visualize_parcel(csv_path: Path, fit_path: Path,
                               ec=color, alpha=0.9))
 
     # Sugarcane plausibility reference lines
-    ax.axhline(0.45, color="lightgreen", linestyle=":", lw=0.6)
-    ax.text(df["date"].iloc[0], 0.45, "  vmax≥0.45 (sugarcane plausibility)",
+    ax.axhline(0.40, color="lightgreen", linestyle=":", lw=0.6)
+    ax.text(df["date"].iloc[0], 0.40, "  vmax>=0.40 (sugarcane plausibility)",
             fontsize=7, color="green", va="bottom")
 
     ax.set_ylabel("NDVI")
