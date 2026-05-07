@@ -63,6 +63,35 @@ Key dependencies (not in a requirements.txt — install manually):
 [5] SCHISM Coupling  (not yet implemented in code)
 ```
 
+## Land-use polygon datasets — what to use when
+
+Two different polygon datasets are available; they answer different questions
+and have very different per-polygon semantics:
+
+**MAFF 筆ポリゴン (fude polygons, 2018 / 2025)** —
+`swat_plus/data/landuse/ishigaki_fude_2025.shp`. Cadastral-style: one polygon
+≈ one farmer-managed field. 14,789 Ishigaki polygons. Attributes: `polygon_uu`
+(unique id), `land_type` (200 = 畑/upland, 100 = 田/paddy). **No crop label.**
+
+**Okinawa Pref. 土地利用現況図 (H28, 2016)** —
+`swat_plus/data/physical_base/landuse/④土地利用現況図/GISデータ（土地利用現況図）/`.
+Land-use status map: one polygon = one *contiguous* land-use block. Adjacent
+fields with the same crop are merged into a single polygon. 13,471 polygons
+on Ishigaki + Yonaguni; H28 (2016) for 石垣・与那国 and H14 (2002) for 八重山
+are both present. Attributes include `TIMOKU` (35 land-use classes,
+e.g. サトウキビ畑, パイナップル畑, 普通畑, 田, 野草地). **No per-field
+boundary** — a single H28 polygon may span 5–10 farmer fields.
+
+**Use `fude` for the per-field analysis unit.** Use H28 only for the
+`TIMOKU` crop label. Standard recipe: spatial-majority join — for each fude
+polygon, compute the area-weighted majority H28 TIMOKU and attach it as a
+column. This gives one (polygon_uu, crop_label) row per farmer field.
+
+The earlier phenology validation (sugarcane_phenology N=50, 2026-05-07)
+analysed H28 cane *blocks* directly. That averages NDVI across multiple
+real fields and produces flat, ambiguous parcel-mean curves on mixed-content
+H28 polygons. The fude+H28 majority-join approach replaces it.
+
 ## Crop Classification Logic
 
 Spectral thresholds are based on **Ishihara et al. (2014)** — do not change without citing peer-reviewed literature:
