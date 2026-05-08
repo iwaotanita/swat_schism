@@ -248,8 +248,8 @@ before the first target year.
 | Smoke | S2 | 2022-01 → 2024-12 | 2023–2024 | 5 H28 random | done |
 | H28 N=5  | S2 | 2022-01 → 2024-12 | 2023–2024 | 5 H28 cane | done |
 | H28 N=50 | S2 | 2022-01 → 2024-12 | 2023–2024 | 50 H28 cane (cluster) | done — 84% recovery |
-| Fude PoC | S2 | 2022-01 → 2024-12 | 2023–2024 | fude×H28 cane (~1500–3000) | next |
-| Fude full | S2 | 2015-06 → 2026-04 | 2017+ | all fude land_type=200 (~13k) | pending |
+| Fude PoC | S2 | 2022-01 → 2024-12 | 2023–2024 | 750 stratified fude (cell-balanced) | done — 86% recovery |
+| Fude full | S2 | 2015-06 → 2026-04 | 2017+ | all fude land_type=200 (~13k) | next |
 | Production | L5/L7/L8/L9+S2 | 2005-01 → 2026-04 | 2007-05+ (Sheikh 2009 baseline) | all upland | pending |
 
 ## Files
