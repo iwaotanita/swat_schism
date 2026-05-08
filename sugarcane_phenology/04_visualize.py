@@ -40,12 +40,12 @@ STAGE_COLORS = {
 # Romanize cycle-type labels for matplotlib (DejaVu Sans has no CJK glyphs).
 # CSV / GeoJSON outputs keep the original Japanese labels.
 CYCLE_TYPE_ROMAJI = {
-    "春植え":                       "spring-plant",
-    "夏植え":                       "summer-plant",
+    "春植え":                       "spring",
+    "夏植え":                       "summer",
     "株出し":                       "ratoon",
-    "春植え_or_株出し-unresolved":  "spring-plant_or_ratoon (unresolved)",
-    "non-sugarcane":                "non-sugarcane",
-    "off-calendar":                 "off-calendar",
+    "春植え_or_株出し-unresolved":  "unresolved",
+    "non-sugarcane":                "non-cane",
+    "off-calendar":                 "off-cal",
 }
 
 
@@ -145,23 +145,21 @@ def visualize_parcel(csv_path: Path, fit_path: Path,
                                 textcoords="offset points", ha="center",
                                 fontsize=7, color=scolor, rotation=35)
 
-            # Cycle classification label below
+            # Cycle classification label below — kept terse on a single line.
             ctype = ""
+            tau = ""
             if not parcel_cycles.empty and ci < len(parcel_cycles):
                 ctype_jp = str(parcel_cycles.iloc[ci]["cycle_type"])
                 ctype = CYCLE_TYPE_ROMAJI.get(ctype_jp, ctype_jp)
-            tau = ""
-            if not parcel_cycles.empty and ci < len(parcel_cycles):
                 tau_v = parcel_cycles.iloc[ci]["tau_bare_days"]
                 if pd.notna(tau_v):
-                    tau = f"  τ_bare={int(tau_v)}d"
+                    tau = f" τ={int(tau_v)}d"
             mid = cs + (ce - cs) / 2
             ax.text(mid, 0.02,
-                    f"cycle {ci+1}: {ctype}{tau}\nlen={c['cycle_length_days']}d  "
-                    f"vmax={p['vmax']:.2f}  ampl={c['amplitude']:.2f}",
-                    ha="center", va="bottom", fontsize=8, color=color,
+                    f"{ctype} · {c['cycle_length_days']}d{tau}",
+                    ha="center", va="bottom", fontsize=9, color=color,
                     fontweight="bold",
-                    bbox=dict(boxstyle="round,pad=0.3", fc="white",
+                    bbox=dict(boxstyle="round,pad=0.25", fc="white",
                               ec=color, alpha=0.9))
 
     # Sugarcane plausibility reference lines
@@ -177,8 +175,7 @@ def visualize_parcel(csv_path: Path, fit_path: Path,
     ax.xaxis.set_major_locator(mdates.MonthLocator(interval=3))
     ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y-%m"))
     plt.setp(ax.xaxis.get_majorticklabels(), rotation=45, ha="right")
-    ax.set_title(f"Parcel {csv_path.stem}  "
-                 f"({len(df)} raw → {len(df_q)} QA → {len(bise_kept)} BISE-kept)",
+    ax.set_title(f"{csv_path.stem}  ({len(bise_kept)} clean obs)",
                  fontsize=11)
     fig.tight_layout()
     fig.savefig(out_path, dpi=110, bbox_inches="tight")
