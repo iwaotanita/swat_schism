@@ -94,6 +94,8 @@ H28 polygons. The fude+H28 majority-join approach replaces it.
 
 ## Crop Classification Logic
 
+### Single-image spectral thresholds (deprecated, kept for reference)
+
 Spectral thresholds are based on **Ishihara et al. (2014)** — do not change without citing peer-reviewed literature:
 
 | Crop | Key Index | Season | Threshold |
@@ -103,6 +105,50 @@ Spectral thresholds are based on **Ishihara et al. (2014)** — do not change wi
 | Pineapple | NDVI | Year-round | 0.3–0.6 (stable) |
 | Paddy Rice | LSWI | Q2 (flooding) | > 0.40 |
 | Fruit Trees/Mango | NDVI | Year-round | > 0.65, low seasonality |
+
+These thresholds are used in `ishigaki_scientific_v4.py` and earlier classifiers. **Both v4 and the older `ishigaki_detailed_crops_2024.py` recover < 5 sugarcane parcels on the full island** — they should not be used for production. The phenology-time-series classifier below replaces them.
+
+### Phenology-time-series classifier (production, `sugarcane_phenology/`)
+
+The per-parcel NDVI time series (Sentinel-2 2017– plus Landsat-5/7/8/9 back-extension to 2005) is BISE-filtered + Savitzky-Golay smoothed, then decomposed into growth cycles using a Yang 2025 6-parameter double-logistic fit (`02_smooth_fit.py`). Each cycle is then classified by `03_classify_cycle.py` into a sugarcane sub-type (春植え / 夏植え / 株出し) or a non-sugarcane bucket. The cycle output is flattened to a (parcel × year) crop-state table by `08_flatten_to_yearstate.py`.
+
+**Calibrated thresholds (Ishigaki, v3, 2026-05-12):**
+
+Cycle-level **Rule 0** — minimum signal needed to even consider a cycle as cane:
+
+| metric | threshold | source |
+|---|---|---|
+| `cycle_length_days` | ≥ 240 | crop calendar (12-mo minimum) |
+| `amplitude` | ≥ 0.20 | H28 N=50 q10 calibration (Kunigami-Maaji soil depresses NDVI) |
+| `vmax_obs` | ≥ 0.40 | H28 N=50 q25 calibration |
+
+A cycle that passes Rule 0 then gets a sub-type from a Yang Point A month + τ_bare disambiguator (春植え Mar–Jul / 夏植え Aug–Oct / 株出し short τ_bare).
+
+Parcel-level **Rule 0b** (added v3, 2026-05-12 — the per-cycle test cannot tell pasture from cane on a single cycle, but the 20-yr parcel pattern can):
+
+| flag | criterion | catches | acts |
+|---|---|---:|---|
+| `pasture-like` | mean of min(vmin_a, vmin_b) over all parcel cycles > 0.32 | 948 / 7,855 parcels | flip all cane cycles on the parcel to `non-sugarcane` |
+| `pineapple-like` | median cycle_length > 700 d AND parcel has ≤ 5 cycles in 20-yr window | 695 / 7,855 parcels | same |
+
+The reasoning: real cane is harvested every 12–22 mo and exposes bare soil ridges between crops, so its 20-yr mean valley NDVI is ~0.25 and it has 8–15 cycles. Perennial grass cover never goes bare (mean valley NDVI ~0.37). Pineapple is a 2–3 yr crop with few replants. Rule 0b is enforced at the parcel level *because individual cane cycles legitimately span 0.30–0.65 amplitude and 0.20–0.50 valley NDVI* — a per-cycle vmin cap (tried in an earlier v2, rolled back) cost 30+ pp of cane recall.
+
+**H28 confusion (v3, 2026-05-12, all 9,886 upland fude; n in table = fude where H28-majority TIMOKU equals the listed class):**
+
+| H28 ground-truth class (n) | this study % cane | gap vs H28 |
+|---|---:|---|
+| sugarcane (5,070) | 58 % | **42 % under-call** (largest absolute gap, 2,129 parcels) — likely a mix of (a) real loss-of-crop since 2016 H28 epoch and (b) classifier no-cycle-fit on noisy fude |
+| pasture/grass (2,561) | 47 % | **47 % over-call** (1,204 parcels) — second-largest absolute gap. Pasture parcels with renovation / mowing cycles produce cane-like NDVI patterns; Rule 0b only cleared ~300 of these |
+| pineapple (494) | 29 % | 18 pp better than v1 |
+| wild grass (502) | 28 % | 19 pp better than v1 |
+| broadleaf forest (168) | 18 % | 26 pp better than v1 |
+
+**The two most severe gaps are H28-sugarcane under-call (2,129 parcels) and H28-pasture over-call (1,204 parcels)**. The pasture over-call is the more concerning of the two for downstream pesticide modeling because pasture has a very different pesticide regime (minimal vs Diuron-heavy cane), so a 1,204-parcel over-application would significantly bias runoff predictions. The H28-sugarcane under-call is partly land-conversion (H28 was 2016, our window extends to 2026) and would need municipality cane-application records to disambiguate from classifier error.
+
+Tuning knobs for further work:
+- `PARCEL_PASTURE_MIN_VMIN_THRESH` — currently 0.32. Lower → more pasture caught, more cane recall lost.
+- `PARCEL_PINEAPPLE_*` — currently 700 d / ≤ 5 cycles. Tighten by raising the cycle-count cap.
+- Possible third gate: "≥ 30 % of cycles must have vmin < 0.25" — would require some genuine bare-soil events per parcel, not just the average. Not yet tried.
 
 ## Pesticide Parameters
 
